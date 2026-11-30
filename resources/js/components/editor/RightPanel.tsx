@@ -7,9 +7,24 @@ import { materialColor } from '@/lib/three/materials';
 import { cn } from '@/lib/utils';
 import { surfaceObjects, useEditorStore, type CameraPreset } from '@/store/useEditorStore';
 import type { BoxParams, DielineResult } from '@/types/design';
-import { AlertTriangle, Box, Download, Eye, FileText, Layers, Loader2, MousePointerClick, Ruler, Scissors, Sparkles } from 'lucide-react';
+import {
+    AlertTriangle,
+    Box,
+    Download,
+    Eye,
+    FileText,
+    Layers,
+    Loader2,
+    MousePointerClick,
+    RotateCcw,
+    Ruler,
+    Scissors,
+    Sparkles,
+    X,
+} from 'lucide-react';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { LOW_PRINT_DPI, lowDpiImages } from './objects';
+import { OnboardingCoachmark, type useOnboardingTour } from './OnboardingTour';
 import { exportPrintPdf } from './printPdf';
 
 // Three.js is large; load the 3D view in its own chunk so the 2D editor paints first.
@@ -31,6 +46,9 @@ type Props = {
     sheetResult?: DielineResult | null;
     params: BoxParams | null;
     textures?: SheetTextures | null;
+    open?: boolean;
+    onClose?: () => void;
+    tour?: ReturnType<typeof useOnboardingTour>;
 };
 
 function Card({ title, icon, children, aside }: { title: string; icon?: ReactNode; children: ReactNode; aside?: ReactNode }) {
@@ -57,7 +75,7 @@ function Stat({ label, value }: { label: string; value: ReactNode }) {
     );
 }
 
-export default function RightPanel({ result, sheetResult, params, textures }: Props) {
+export default function RightPanel({ result, sheetResult, params, textures, open = false, onClose, tour }: Props) {
     const sheet = sheetResult ?? result;
     const activeSide = useEditorStore((s) => s.activeSide);
     const foldProgress = useEditorStore((s) => s.foldProgress);
@@ -93,68 +111,105 @@ export default function RightPanel({ result, sheetResult, params, textures }: Pr
     const selectedPanel = result?.panels.find((p) => p.id === selectedPanelId) ?? null;
     const percent = Math.round(foldProgress * 100);
 
-    return (
-        <aside className="flex h-full w-[360px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-slate-200/80 bg-slate-50/80 p-3 [scrollbar-width:thin]">
-            {/* 3D studio */}
-            <section className="editor-studio relative shrink-0 overflow-hidden rounded-3xl shadow-xl ring-1 shadow-slate-900/20 ring-black/10">
-                <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold tracking-wide text-white/80 uppercase backdrop-blur">
-                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />
-                    Live 3D
-                </div>
-                <button
-                    type="button"
-                    onClick={toggleXRay}
-                    className={cn(
-                        'absolute top-3 right-3 z-10 flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold tracking-wide uppercase backdrop-blur transition',
-                        xRay ? 'bg-violet-500 text-white shadow' : 'bg-white/10 text-white/80 hover:bg-white/20',
-                    )}
-                >
-                    <Eye className="size-3" />
-                    X-Ray
-                </button>
-                <div className="relative aspect-[1/1]">
-                    <Suspense fallback={<div className="flex h-full items-center justify-center text-xs text-white/50">Loading 3D…</div>}>
-                        <Preview3D
-                            result={result}
-                            style={params?.style}
-                            textures={textures}
-                            size={size}
-                            progress={foldProgress}
-                            material={material}
-                            finish={finish}
-                            xRay={xRay}
-                            faceColors={faceColors}
-                            cameraPreset={cameraPreset}
-                            selectedPanelId={selectedPanelId}
-                            onSelectPanel={setSelectedPanelId}
-                        />
-                    </Suspense>
-                    {!result && (
-                        <div className="absolute inset-0 flex items-center justify-center p-8 text-center text-xs text-white/60">
-                            3D preview appears when this box style has a dieline.
-                        </div>
-                    )}
-                </div>
-                {/* Camera presets, docked on the viewer */}
-                <div className="absolute inset-x-3 bottom-3 z-10 flex justify-center">
-                    <div className="flex gap-0.5 rounded-2xl bg-black/35 p-1 ring-1 ring-white/10 backdrop-blur-md">
-                        {PRESETS.map((p) => (
-                            <button
-                                key={p.id}
-                                type="button"
-                                title={`${p.label} view`}
-                                onClick={() => setCameraPreset(p.id)}
-                                className={cn(
-                                    'rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition',
-                                    cameraPreset === p.id ? 'bg-white text-slate-900 shadow' : 'text-white/70 hover:bg-white/10 hover:text-white',
-                                )}
-                            >
-                                {p.label}
-                            </button>
-                        ))}
+    const studioCard = (
+        <section className="editor-studio relative shrink-0 overflow-hidden rounded-3xl shadow-xl ring-1 shadow-slate-900/20 ring-black/10">
+            <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold tracking-wide text-white/80 uppercase backdrop-blur">
+                <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />
+                Live 3D
+            </div>
+            <button
+                type="button"
+                onClick={toggleXRay}
+                className={cn(
+                    'absolute top-3 right-3 z-10 flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold tracking-wide uppercase backdrop-blur transition focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:outline-none',
+                    xRay ? 'bg-violet-500 text-white shadow' : 'bg-white/10 text-white/80 hover:bg-white/20',
+                )}
+            >
+                <Eye className="size-3" />
+                X-Ray
+            </button>
+            <div className="relative aspect-[1/1]">
+                <Suspense fallback={<div className="flex h-full items-center justify-center text-xs text-white/50">Loading 3D…</div>}>
+                    <Preview3D
+                        result={result}
+                        style={params?.style}
+                        textures={textures}
+                        size={size}
+                        progress={foldProgress}
+                        material={material}
+                        finish={finish}
+                        xRay={xRay}
+                        faceColors={faceColors}
+                        cameraPreset={cameraPreset}
+                        selectedPanelId={selectedPanelId}
+                        onSelectPanel={setSelectedPanelId}
+                    />
+                </Suspense>
+                {!result && (
+                    <div className="absolute inset-0 flex items-center justify-center p-8 text-center text-xs text-white/60">
+                        3D preview appears when this box style has a dieline.
                     </div>
+                )}
+            </div>
+            {/* Camera presets, docked on the viewer */}
+            <div className="absolute inset-x-3 bottom-3 z-10 flex justify-center">
+                <div className="flex gap-0.5 rounded-2xl bg-black/35 p-1 ring-1 ring-white/10 backdrop-blur-md">
+                    {PRESETS.map((p) => (
+                        <button
+                            key={p.id}
+                            type="button"
+                            title={`${p.label} view`}
+                            onClick={() => setCameraPreset(p.id)}
+                            className={cn(
+                                'rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:outline-none',
+                                cameraPreset === p.id ? 'bg-white text-slate-900 shadow' : 'text-white/70 hover:bg-white/10 hover:text-white',
+                            )}
+                        >
+                            {p.label}
+                        </button>
+                    ))}
                 </div>
-            </section>
+            </div>
+        </section>
+    );
+
+    return (
+        <>
+            {open && (
+                <div
+                    aria-hidden
+                    onClick={onClose}
+                    className="fixed inset-0 top-16 z-20 bg-slate-950/25 backdrop-blur-[1px] xl:hidden"
+                />
+            )}
+            <aside
+                aria-label="3D preview and inspector"
+                className={cn(
+                    'fixed inset-y-0 top-16 right-0 z-30 flex w-[340px] max-w-[92vw] shrink-0 flex-col gap-3 overflow-y-auto border-l border-slate-200/80 bg-slate-50/95 p-3 shadow-2xl transition-transform duration-200 ease-out [scrollbar-width:thin] sm:w-[360px] xl:static xl:z-auto xl:h-full xl:translate-x-0 xl:bg-slate-50/80 xl:shadow-none',
+                    open ? 'translate-x-0' : 'translate-x-full xl:translate-x-0',
+                )}
+            >
+                {onClose && (
+                    <div className="flex items-center justify-between px-1 xl:hidden">
+                        <span className="text-xs font-bold tracking-wide text-slate-500 uppercase">3D Preview & Export</span>
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            aria-label="Close inspector drawer"
+                            className="flex size-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-violet-500/60 focus-visible:outline-none"
+                        >
+                            <X className="size-4" />
+                        </button>
+                    </div>
+                )}
+
+                {tour ? (
+                    <OnboardingCoachmark stepId="preview-3d" tour={tour}>
+                        {studioCard}
+                    </OnboardingCoachmark>
+                ) : (
+                    studioCard
+                )}
 
             {/* Open / close */}
             <Card
@@ -360,6 +415,7 @@ export default function RightPanel({ result, sheetResult, params, textures }: Pr
 
             {result && <PrintPdfButton result={result} params={params} />}
         </aside>
+        </>
     );
 }
 
@@ -398,7 +454,19 @@ function PrintPdfButton({ result, params }: { result: DielineResult; params: Box
                 </span>
                 <Download className="size-4 text-slate-400 transition group-hover:text-violet-600" />
             </button>
-            {error && <p className="mt-1.5 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">{error}</p>}
+            {error && (
+                <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">
+                    <span className="min-w-0 flex-1">{error}</span>
+                    <button
+                        type="button"
+                        onClick={() => void run()}
+                        className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-semibold text-rose-800 hover:bg-rose-100"
+                    >
+                        <RotateCcw className="size-3" />
+                        Retry
+                    </button>
+                </div>
+            )}
         </div>
     );
 }

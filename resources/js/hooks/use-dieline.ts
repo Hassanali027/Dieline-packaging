@@ -1,4 +1,6 @@
 import { BLEED_MM, bounds, generateDieline, InvalidParamsError, isStyleSupported, rect, UnsupportedStyleError } from '@/lib/dieline';
+import { uvLayoutToDielineResult } from '@/lib/three/glbUv';
+import { photoMockupToDielineResult } from '@/lib/three/perspective';
 import { useEditorStore } from '@/store/useEditorStore';
 import type { BoxParams, DielineResult } from '@/types/design';
 import { useMemo } from 'react';
@@ -43,6 +45,14 @@ export function useDieline(): DielineState {
                 overallSize: { width, height },
             };
             return { params: null, result, errors: [], supported: true };
+        }
+
+        if (source.kind === 'uploaded-model') {
+            return { params: null, result: uvLayoutToDielineResult(source.uvLayout), errors: [], supported: true };
+        }
+
+        if (source.kind === 'photo-mockup') {
+            return { params: null, result: photoMockupToDielineResult(), errors: [], supported: true };
         }
 
         const params = source.kind === 'parametric' ? source.params : null;

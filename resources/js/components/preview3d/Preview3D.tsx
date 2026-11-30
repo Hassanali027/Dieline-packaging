@@ -4,14 +4,16 @@ import { buildAssembly, type AssemblyPiece } from '@/lib/three/assembly';
 import { getMaterialBumpMap } from '@/lib/three/bumpMaps';
 import { foldedBounds } from '@/lib/three/foldTree';
 import { materialColor, resolveFinishProps, type ResolvedFinishProps } from '@/lib/three/materials';
+import { compositeStudioPng } from '@/lib/three/screenshot';
 import { useEditorStore, type CameraPreset } from '@/store/useEditorStore';
-import type { BoxStyle, Design, DielineResult } from '@/types/design';
+import type { BoxStyle, Design, DielineResult, UvFace } from '@/types/design';
 import { ContactShadows, OrbitControls } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { Box3, CanvasTexture, PMREMGenerator, RepeatWrapping, SRGBColorSpace, Vector3 as ThreeVector3, type Texture } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import FoldedBox from './FoldedBox';
+import GlbViewer from './GlbViewer';
 
 type Props = {
     result: DielineResult | null;
@@ -26,6 +28,8 @@ type Props = {
     cameraPreset: CameraPreset;
     selectedPanelId: string | null;
     onSelectPanel?: (id: string | null) => void;
+    onRegisterCapture?: (capture: (() => string | null) | null) => void;
+    onModelLoadError?: (message: string) => void;
 };
 
 /** Direction from the box centre to the camera for each preset (Y up, +Z = front). */
@@ -103,6 +107,24 @@ function StudioEnvironment() {
     return null;
 }
 
+/** Exposes a synchronous high-res PNG capture function for the live WebGL viewport. */
+function CaptureRig({ onRegisterCapture }: { onRegisterCapture?: (capture: (() => string | null) | null) => void }) {
+    const gl = useThree((s) => s.gl);
+    const scene = useThree((s) => s.scene);
+    const camera = useThree((s) => s.camera);
+
+    useEffect(() => {
+        if (!onRegisterCapture) return;
+        onRegisterCapture(() => {
+            gl.render(scene, camera);
+            return compositeStudioPng(gl.domElement, true);
+        });
+        return () => onRegisterCapture(null);
+    }, [gl, scene, camera, onRegisterCapture]);
+
+    return null;
+}
+
 const ENVIRONMENT_INTENSITY = 0.45;
 
 /** Folding thickness used for an uploaded dieline (it has no box params). */
@@ -160,18 +182,23 @@ export default function Preview3D({
     cameraPreset,
     selectedPanelId,
     onSelectPanel,
+    onRegisterCapture,
+    onModelLoadError,
 }: Props) {
     const containerRef = useRef<HTMLDivElement>(null);
     // Fold mapping (Sprint 3): an uploaded dieline is folded straight from its mapped panels,
     // so changing the base panel or an angle in FoldMappingPanel updates the 3D view live.
     const source = useEditorStore((s) => s.design.source);
+    const updateModelUvLayout = useEditorStore((s) => s.updateModelUvLayout);
     const uploadedPanels = source.kind === 'uploaded-dieline' ? source.panels : null;
+    const isGlbModel = source.kind === 'uploaded-model';
     const result = useMemo(
         () => (uploadedPanels ? (uploadedPanels.length ? buildDielineResult(uploadedPanels) : null) : generatedResult),
         [uploadedPanels, generatedResult],
     );
     // An uploaded dieline has no params: size the scene from its folded panels instead.
     const boxSize = useMemo(() => {
+        if (isGlbModel) return { length: 160, width: 160, depth: 160, thickness: UPLOADED_BOARD_MM };
         if (size || !result) return size;
         const box = foldedBounds(result.panels, 1);
         return {
@@ -180,15 +207,29 @@ export default function Preview3D({
             depth: box.max.y - box.min.y || 50,
             thickness: UPLOADED_BOARD_MM,
         };
-    }, [size, result]);
+    }, [isGlbModel, size, result]);
     const pieces = useMemo(
-        () => (result && boxSize ? buildAssembly(style, result, progress, boxSize.thickness) : []),
-        [result, style, progress, boxSize],
+        () => (!isGlbModel && result && boxSize ? buildAssembly(style, result, progress, boxSize.thickness) : []),
+        [isGlbModel, result, style, progress, boxSize],
     );
     const finishProps = useMemo(() => resolveFinishProps(material, finish), [material, finish]);
     const bumpMap = useMemo(() => getMaterialBumpMap(material), [material]);
     const extent = boxSize ? Math.max(boxSize.length, boxSize.width, boxSize.depth) : 200;
-    const cameraBounds = useMemo(() => (result && boxSize ? assemblyBounds(style, result, boxSize.thickness) : null), [result, style, boxSize]);
+    const cameraBounds = useMemo(() => {
+        if (isGlbModel) {
+            const half = extent * 0.5;
+            return new Box3(new ThreeVector3(-half, 0, -half), new ThreeVector3(half, extent, half));
+        }
+        return result && boxSize ? assemblyBounds(style, result, boxSize.thickness) : null;
+    }, [isGlbModel, extent, result, style, boxSize]);
+
+    const mainSurface = textures?.surfaces.main ?? (textures ? Object.values(textures.surfaces)[0] : undefined);
+
+    const handleUvExtracted = (uvLayout: UvFace[]) => {
+        if (source.kind === 'uploaded-model' && uvLayout.length > 0 && source.uvLayout.length === 0) {
+            updateModelUvLayout(uvLayout);
+        }
+    };
 
     return (
         <div ref={containerRef} className="relative h-full w-full">
@@ -203,6 +244,7 @@ export default function Preview3D({
                 {/* Neutral grey bounce from below: a blue-violet ground colour turned the box's underside navy. */}
                 <hemisphereLight args={['#ffffff', '#a3a7ae', 0.85]} />
                 <StudioEnvironment />
+                <CaptureRig onRegisterCapture={onRegisterCapture} />
                 <directionalLight
                     position={[extent, extent * 2, extent * 1.5]}
                     intensity={1.6}
@@ -219,7 +261,27 @@ export default function Preview3D({
                 />
                 <directionalLight position={[-extent, extent, -extent]} intensity={0.4} />
 
-                {boxSize &&
+                {isGlbModel && source.glbUrl && (
+                    <GlbViewer
+                        glbUrl={source.glbUrl}
+                        extent={extent}
+                        textureCanvas={mainSurface?.outside}
+                        textureVersion={textures?.version ?? 0}
+                        reliefCanvas={mainSurface?.relief}
+                        bumpMap={bumpMap}
+                        finishProps={finishProps}
+                        outsideColor={materialColor(material, 'outside')}
+                        xRay={xRay}
+                        transparent={material === 'transparent'}
+                        selectedPanelId={selectedPanelId}
+                        onSelectPanel={onSelectPanel}
+                        onUvLayoutExtracted={handleUvExtracted}
+                        onLoadError={onModelLoadError}
+                    />
+                )}
+
+                {!isGlbModel &&
+                    boxSize &&
                     pieces.map((piece) => (
                         <PieceBox
                             key={piece.key}

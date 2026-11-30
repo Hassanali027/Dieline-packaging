@@ -6,6 +6,7 @@ import EditorHeader from '@/components/editor/EditorHeader';
 import EditorSidebar from '@/components/editor/EditorSidebar';
 import FaceColorOverlay from '@/components/editor/FaceColorOverlay';
 import { loadLibrary } from '@/components/editor/library';
+import { OnboardingCoachmark, OnboardingProvider, useOnboardingTour } from '@/components/editor/OnboardingTour';
 import QuoteDialog, { type QuotePreviews } from '@/components/editor/QuoteDialog';
 import RightPanel from '@/components/editor/RightPanel';
 import { clearDraft, DraftBanner, draftHasWork, readDraft, type Draft } from '@/components/editor/SaveControls';
@@ -20,7 +21,8 @@ import { replacePath, replaceUrl } from '@/lib/url';
 import { cn } from '@/lib/utils';
 import { useEditorStore } from '@/store/useEditorStore';
 import type { Design, DesignPartKey, DielineResult } from '@/types/design';
-import { Head } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
+import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 const PART_LABELS: Record<string, string> = { lid: 'Lid', base: 'Base', liner: 'Liner', drawer: 'Drawer', sleeve: 'Sleeve', tray: 'Tray' };
@@ -35,8 +37,17 @@ interface EditorPageProps {
 }
 
 export default function EditorPage({ products, activeProduct, savedDesign, sharedDesign }: EditorPageProps) {
+    const { auth } = usePage<{ auth?: { user?: unknown } }>().props;
     // Shared links open read-only until the visitor chooses "Edit a copy".
     const [readOnly, setReadOnly] = useState(!!sharedDesign);
+    const [inspectorOpen, setInspectorOpen] = useState(false);
+    const tour = useOnboardingTour(readOnly);
+
+    useEffect(() => {
+        if (tour.active && tour.currentStep?.id === 'preview-3d') {
+            setInspectorOpen(true);
+        }
+    }, [tour.active, tour.currentStep?.id]);
     const setSource = useEditorStore((s) => s.setSource);
     const activeSide = useEditorStore((s) => s.activeSide);
     const setActiveSide = useEditorStore((s) => s.setActiveSide);
@@ -188,25 +199,32 @@ export default function EditorPage({ products, activeProduct, savedDesign, share
         return () => window.removeEventListener('keydown', onKey);
     }, [readOnly]);
 
-    // When the dieline cannot be built, keep the canvas showing the last good one.
+    // When the dieline cannot be built, keep the canvas showing the last good one or show invalid size guidance.
     const canvasNotice = !supported && params ? `The ${params.style} dieline is coming in a later sprint.` : null;
+    const invalidDieline = supported && !sheetResult && errors.length > 0;
 
     return (
-        <>
+        <OnboardingProvider>
             <Head title={`${editorTitle} — Dieline Editor`} />
             <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-100 text-slate-900">
                 <EditorHeader
                     productName={editorTitle}
                     defaultName={defaultDesignName}
                     autosave={!draftOffer}
+                    cloudAutosave={!!auth?.user}
                     readOnly={readOnly}
                     onEditCopy={editCopy}
+                    onRestartTour={tour.restart}
+                    inspectorOpen={inspectorOpen}
+                    onToggleInspector={() => setInspectorOpen((o) => !o)}
+                    tour={tour}
                     actions={<QuoteDialog params={params} getPreviews={getPreviews} />}
                 />
 
-                <div className="flex min-h-0 flex-1">
+                <div className="relative flex min-h-0 flex-1">
                     <div className={cn('flex h-full', readOnly && 'pointer-events-none opacity-50')} aria-disabled={readOnly}>
                         <EditorSidebar
+                            tour={tour}
                             panels={{
                                 box: <BoxSettings products={products} params={params} onPickProduct={pickProduct} />,
                                 basics: <BoxBasics params={params} errors={errors} />,
@@ -233,67 +251,69 @@ export default function EditorPage({ products, activeProduct, savedDesign, share
                         <FaceColorOverlay anchor={panelAnchor} readOnly={readOnly} />
 
                         {/* Canvas overlay: which sheet is shown (side, part) on the left, draft notice on the right. */}
-                        <div className="pointer-events-none absolute inset-x-4 top-4 z-20 flex flex-wrap items-start justify-between gap-2">
-                            <div className="editor-glass pointer-events-auto flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-white/60 p-1 shadow-lg ring-1 shadow-slate-900/10 ring-slate-900/5">
-                                <Segmented
-                                    label="Printed side"
-                                    value={activeSide}
-                                    options={[
-                                        { value: 'outside', label: 'Outside' },
-                                        { value: 'inside', label: 'Inside' },
-                                    ]}
-                                    onChange={(v) => setActiveSide(v as typeof activeSide)}
-                                />
-                                {parts.length > 0 && (
-                                    <>
-                                        <div className="mx-1 h-6 w-px bg-slate-200" />
-                                        <Segmented
-                                            label="Box part"
-                                            value={activePart ?? ''}
-                                            options={parts.map((p) => ({ value: p, label: PART_LABELS[p] ?? p }))}
-                                            onChange={(v) => setActivePart(v as DesignPartKey)}
-                                        />
-                                    </>
-                                )}
-                                {sheetResult?.panels.some((p) => p.id.includes('turnin-')) && (
-                                    <>
-                                        <div className="mx-1 h-6 w-px bg-slate-200" />
-                                        <button
-                                            type="button"
-                                            aria-pressed={showTurnInWarning}
-                                            onClick={toggleTurnInWarning}
-                                            title="Toggle turn-in wrap zone warning shade"
-                                            className={cn(
-                                                'rounded-xl px-3 py-1.5 text-xs font-semibold transition',
-                                                showTurnInWarning
-                                                    ? 'bg-amber-500/15 text-amber-800 ring-1 ring-amber-500/30'
-                                                    : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900',
-                                            )}
-                                        >
-                                            Turn-in zone
-                                        </button>
-                                    </>
-                                )}
-                                {source.kind === 'uploaded-dieline' && (
-                                    <>
-                                        <div className="mx-1 h-6 w-px bg-slate-200" />
-                                        <button
-                                            type="button"
-                                            aria-pressed={lineTaggingMode}
-                                            onClick={() => setLineTaggingMode(!lineTaggingMode)}
-                                            title="Click dieline paths to tag them as Cut or Fold"
-                                            className={cn(
-                                                'rounded-xl px-3 py-1.5 text-xs font-semibold transition',
-                                                lineTaggingMode
-                                                    ? 'bg-rose-600 text-white shadow-sm'
-                                                    : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900',
-                                            )}
-                                        >
-                                            {lineTaggingMode ? 'Tagging lines (click path)' : 'Tag cut / fold'}
-                                        </button>
-                                    </>
-                                )}
-                            </div>
+                        <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-wrap items-start justify-between gap-2 sm:inset-x-4 sm:top-4">
+                            <OnboardingCoachmark stepId="sheet-controls" tour={tour} className="pointer-events-auto max-w-full">
+                                <div className="editor-glass flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-white/60 p-1 shadow-lg ring-1 shadow-slate-900/10 ring-slate-900/5">
+                                    <Segmented
+                                        label="Printed side"
+                                        value={activeSide}
+                                        options={[
+                                            { value: 'outside', label: 'Outside' },
+                                            { value: 'inside', label: 'Inside' },
+                                        ]}
+                                        onChange={(v) => setActiveSide(v as typeof activeSide)}
+                                    />
+                                    {parts.length > 0 && (
+                                        <>
+                                            <div className="mx-1 h-6 w-px bg-slate-200" />
+                                            <Segmented
+                                                label="Box part"
+                                                value={activePart ?? ''}
+                                                options={parts.map((p) => ({ value: p, label: PART_LABELS[p] ?? p }))}
+                                                onChange={(v) => setActivePart(v as DesignPartKey)}
+                                            />
+                                        </>
+                                    )}
+                                    {sheetResult?.panels.some((p) => p.id.includes('turnin-')) && (
+                                        <>
+                                            <div className="mx-1 h-6 w-px bg-slate-200" />
+                                            <button
+                                                type="button"
+                                                aria-pressed={showTurnInWarning}
+                                                onClick={toggleTurnInWarning}
+                                                title="Toggle turn-in wrap zone warning shade"
+                                                className={cn(
+                                                    'rounded-xl px-3 py-1.5 text-xs font-semibold transition focus-visible:ring-2 focus-visible:ring-violet-500/60 focus-visible:outline-none',
+                                                    showTurnInWarning
+                                                        ? 'bg-amber-500/15 text-amber-800 ring-1 ring-amber-500/30'
+                                                        : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900',
+                                                )}
+                                            >
+                                                Turn-in zone
+                                            </button>
+                                        </>
+                                    )}
+                                    {source.kind === 'uploaded-dieline' && (
+                                        <>
+                                            <div className="mx-1 h-6 w-px bg-slate-200" />
+                                            <button
+                                                type="button"
+                                                aria-pressed={lineTaggingMode}
+                                                onClick={() => setLineTaggingMode(!lineTaggingMode)}
+                                                title="Click dieline paths to tag them as Cut or Fold"
+                                                className={cn(
+                                                    'rounded-xl px-3 py-1.5 text-xs font-semibold transition focus-visible:ring-2 focus-visible:ring-violet-500/60 focus-visible:outline-none',
+                                                    lineTaggingMode
+                                                        ? 'bg-rose-600 text-white shadow-sm'
+                                                        : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900',
+                                                )}
+                                            >
+                                                {lineTaggingMode ? 'Tagging lines (click path)' : 'Tag cut / fold'}
+                                            </button>
+                                        </>
+                                    )}
+                                </div>
+                            </OnboardingCoachmark>
                             {draftOffer && <DraftBanner draft={draftOffer} onRestore={restoreDraft} onDiscard={discardDraft} />}
                         </div>
 
@@ -308,26 +328,55 @@ export default function EditorPage({ products, activeProduct, savedDesign, share
                                 </div>
                             </div>
                         )}
+                        {invalidDieline && (
+                            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4">
+                                <div className="pointer-events-auto max-w-sm rounded-3xl border border-rose-200 bg-white px-6 py-5 text-center shadow-xl shadow-slate-900/10">
+                                    <AlertTriangle className="mx-auto size-6 text-rose-500" />
+                                    <div className="mt-2 text-sm font-semibold text-slate-900">Invalid box dimensions</div>
+                                    <p className="mt-1 text-xs leading-relaxed text-slate-500">{errors[0]}</p>
+                                    {currentProduct && (
+                                        <button
+                                            type="button"
+                                            onClick={() => pickProduct(currentProduct)}
+                                            className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-violet-600"
+                                        >
+                                            <RotateCcw className="size-3.5" />
+                                            Reset to default size
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
 
                         <div className="pointer-events-none absolute top-[4.25rem] left-4 z-10">
                             <AnnotationLegend />
                         </div>
 
-                        <div className="pointer-events-none absolute inset-x-4 bottom-[4.75rem] z-20 flex justify-center">
+                        <div className="pointer-events-none absolute inset-x-3 bottom-[4.75rem] z-20 flex justify-center sm:inset-x-4">
                             {!readOnly && <SelectionToolbar controller={controller} />}
                         </div>
-                        <div className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex justify-center">
-                            <DielineBar controller={controller} />
+                        <div className="pointer-events-none absolute inset-x-3 bottom-4 z-20 flex justify-center sm:inset-x-4">
+                            <OnboardingCoachmark stepId="canvas" tour={tour} className="pointer-events-auto">
+                                <DielineBar controller={controller} />
+                            </OnboardingCoachmark>
                         </div>
                         <div className="pointer-events-none absolute bottom-6 left-4 z-10 hidden text-[11px] text-slate-400 xl:block">
                             Scroll to zoom · Space + drag to pan
                         </div>
                     </main>
 
-                    <RightPanel result={result} sheetResult={sheetResult} params={params} textures={textures} />
+                    <RightPanel
+                        result={result}
+                        sheetResult={sheetResult}
+                        params={params}
+                        textures={textures}
+                        open={inspectorOpen}
+                        onClose={() => setInspectorOpen(false)}
+                        tour={tour}
+                    />
                 </div>
             </div>
-        </>
+        </OnboardingProvider>
     );
 }
 

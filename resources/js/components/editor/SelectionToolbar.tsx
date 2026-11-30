@@ -49,7 +49,7 @@ function IconButton({
             disabled={disabled}
             onClick={onClick}
             className={cn(
-                'flex size-8 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 disabled:hover:bg-transparent',
+                'flex size-9 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-violet-500/60 focus-visible:outline-none disabled:opacity-30 disabled:hover:bg-transparent xl:size-8',
                 active && 'bg-slate-900 text-white hover:bg-slate-800 hover:text-white',
             )}
         >

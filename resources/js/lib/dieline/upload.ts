@@ -59,6 +59,10 @@ function finishUpload(
     unit: string,
     warnings: string[],
 ): ParsedUploadedDieline {
+    const cleaned = cleanUploadedLines(lines);
+    lines = cleaned.lines;
+    if (cleaned.removed) warnings.push(`Removed ${cleaned.removed} duplicate or zero-length line segment${cleaned.removed === 1 ? '' : 's'}.`);
+    if (cleaned.closed) warnings.push(`Closed ${cleaned.closed} cut path${cleaned.closed === 1 ? '' : 's'} with endpoints within 0.5 mm.`);
     let panels = panelsFromLineTags(lines);
     if (!panels.length) {
         warnings.push('No closed cut outline was found, so the 3D fold preview is off. Tag the outline lines as Cut.');
@@ -85,6 +89,68 @@ function finishUpload(
         warnings,
         scaleConfirmed: warnings.length === 0,
     };
+}
+
+/** Remove degenerate/duplicate segments and repair only tiny gaps in cut outlines. */
+function cleanUploadedLines(lines: DielineLineTag[]): { lines: DielineLineTag[]; removed: number; closed: number } {
+    const seen = new Map<string, number>();
+    const cleaned: DielineLineTag[] = [];
+    let removed = 0;
+    let closed = 0;
+    const coord = (p: Pt) => `${Math.round(p.x * 100)},${Math.round(p.y * 100)}`;
+    for (const line of lines) {
+        let subpathIndex = 0;
+        for (const polyline of svgPathToPolylines(line.path)) {
+            const pts: Pt[] = [];
+            for (const point of polyline.pts) {
+                const prev = pts.at(-1);
+                if (!prev || Math.hypot(point.x - prev.x, point.y - prev.y) >= 0.01) pts.push(point);
+                else removed++;
+            }
+            if (pts.length < 2) continue;
+            let isClosed = polyline.closed;
+            if (!isClosed && line.tag === 'cut' && pts.length >= 3 && Math.hypot(pts[0].x - pts.at(-1)!.x, pts[0].y - pts.at(-1)!.y) <= 0.5) {
+                isClosed = true;
+                closed++;
+            }
+            const count = isClosed ? pts.length : pts.length - 1;
+            const uniqueSegments: { a: Pt; b: Pt }[] = [];
+            let duplicateCount = 0;
+            for (let i = 0; i < count; i++) {
+                const a = pts[i];
+                const b = pts[(i + 1) % pts.length];
+                const ka = coord(a);
+                const kb = coord(b);
+                if (ka === kb) {
+                    removed++;
+                    continue;
+                }
+                const key = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+                const priorIndex = seen.get(key);
+                if (priorIndex !== undefined) {
+                    removed++;
+                    duplicateCount++;
+                    if (line.tag === 'fold') cleaned[priorIndex].tag = 'fold';
+                } else {
+                    seen.set(key, cleaned.length);
+                    uniqueSegments.push({ a, b });
+                }
+            }
+            if (!duplicateCount && uniqueSegments.length === count) {
+                cleaned.push({ ...line, path: pointsToPath(pts, isClosed) });
+                // The path is one record even when it contains many segments; point all keys to it.
+                for (const { a, b } of uniqueSegments) {
+                    const ka = coord(a);
+                    const kb = coord(b);
+                    seen.set(ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`, cleaned.length - 1);
+                }
+            } else {
+                for (const segment of uniqueSegments)
+                    cleaned.push({ id: `${line.id}-${++subpathIndex}`, path: pointsToPath([segment.a, segment.b]), tag: line.tag });
+            }
+        }
+    }
+    return { lines: cleaned, removed, closed };
 }
 
 /** Resizes an uploaded dieline (the customer corrected its real width). */

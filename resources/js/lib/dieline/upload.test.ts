@@ -87,4 +87,14 @@ describe('parseSvgDieline', () => {
         expect(Math.max(...scaled.panels.flatMap((p) => p.polygon.map((q) => q.x)))).toBe(200);
         expect(scaled.panels.find((p) => p.hinge)!.hinge!.a.y).toBe(50);
     });
+
+    it('removes duplicate segments and closes a cut path with a tiny endpoint gap', () => {
+        const parsed = parseSvgDieline(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50"><path d="M0 0L100 0L100 50L0 50L0 0.2"/><path d="M0 0L100 0"/></svg>',
+            'messy.svg',
+        );
+        expect(parsed.warnings.join(' ')).toContain('duplicate');
+        expect(parsed.warnings.join(' ')).toContain('Closed 1 cut path');
+        expect(parsed.panels.length).toBeGreaterThan(0);
+    });
 });

@@ -46,6 +46,17 @@ describe('rigid lid & base sizes', () => {
         expect(lidInside - baseWithWrap).toBeCloseTo(1.5, 6);
     });
 
+    it.each([
+        { board: 1.5, clearance: 1 },
+        { board: 2, clearance: 1.5 },
+        { board: 3, clearance: 2 },
+    ])('respects product manufacturing settings for $board mm board and $clearance mm clearance', ({ board, clearance }) => {
+        const tuned = rigidSizes({ ...params, rigid: { ...params.rigid!, boardThickness: board, lidClearance: clearance } });
+        const lidInside = tuned.lid.length - 2 * tuned.board;
+        const baseWithWrap = tuned.base.length + 2 * WRAP_MM;
+        expect(lidInside - baseWithWrap).toBeCloseTo(clearance, 6);
+    });
+
     it('lists the chipboard blanks to cut', () => {
         expect(result.chipboard).toEqual([
             { part: 'base', name: 'Base bottom', width: 204, height: 154, quantity: 1 },

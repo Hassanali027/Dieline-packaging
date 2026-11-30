@@ -3,8 +3,8 @@ import { ensureFont, FONT_COMBOS, QUICK_TEXTS } from '@/lib/fonts';
 import { cn } from '@/lib/utils';
 import { surfaceObjects, useEditorStore } from '@/store/useEditorStore';
 import type { CanvasObject, DielineResult } from '@/types/design';
-import { Barcode, Circle, Loader2, Minus, QrCode, Square, Trash2, Triangle, Upload } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Barcode, Circle, ImageOff, Loader2, Minus, QrCode, RotateCcw, Search, Square, Trash2, Triangle, Upload } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     BARCODE_FORMATS,
     generateBarcodeDataUrl,
@@ -132,22 +132,36 @@ export function ElementsPanel({ sheet, result }: PanelProps & { result?: Dieline
     const selectedPanelId = useEditorStore((s) => s.selectedPanelId);
     const setSelectedObjectIds = useEditorStore((s) => s.setSelectedObjectIds);
     const [library, setLibrary] = useState<Library | null>(null);
+    const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [category, setCategory] = useState('All');
+    const [query, setQuery] = useState('');
+
+    const fetchLibrary = useCallback(() => {
+        setLoading(true);
+        setError(null);
+        loadLibrary()
+            .then((l) => {
+                setLibrary(l);
+                setError(null);
+            })
+            .catch(() => setError('Could not load the icon and pattern library.'))
+            .finally(() => setLoading(false));
+    }, []);
 
     useEffect(() => {
-        let alive = true;
-        loadLibrary()
-            .then((l) => alive && setLibrary(l))
-            .catch(() => alive && setError('Could not load the icon and pattern library.'));
-        return () => {
-            alive = false;
-        };
-    }, []);
+        fetchLibrary();
+    }, [fetchLibrary]);
 
     const panel = result?.panels.find((p) => p.id === selectedPanelId) ?? null;
     const categories = ['All', ...new Set((library?.icons ?? []).map((i) => i.category).filter((c): c is string => !!c))];
-    const icons = (library?.icons ?? []).filter((i) => category === 'All' || i.category === category);
+    const q = query.trim().toLowerCase();
+    const icons = (library?.icons ?? []).filter(
+        (i) =>
+            (category === 'All' || i.category === category) &&
+            (!q || i.name.toLowerCase().includes(q) || (i.category ?? '').toLowerCase().includes(q)),
+    );
+    const patterns = (library?.patterns ?? []).filter((p) => !q || p.name.toLowerCase().includes(q) || (p.category ?? '').toLowerCase().includes(q));
 
     return (
         <div className="flex flex-col gap-5">
@@ -160,7 +174,7 @@ export function ElementsPanel({ sheet, result }: PanelProps & { result?: Dieline
                             type="button"
                             disabled={!sheet}
                             onClick={() => sheet && addObject(side, makeShape(s.kind, side, sheet))}
-                            className="flex flex-col items-center gap-1.5 rounded-2xl border border-slate-200 bg-white py-4 text-[11px] font-medium text-slate-600 transition hover:-translate-y-0.5 hover:border-violet-300 hover:text-violet-700 hover:shadow-md hover:shadow-violet-100 disabled:opacity-40"
+                            className="flex flex-col items-center gap-1.5 rounded-2xl border border-slate-200 bg-white py-4 text-[11px] font-medium text-slate-600 transition hover:-translate-y-0.5 hover:border-violet-300 hover:text-violet-700 hover:shadow-md hover:shadow-violet-100 focus-visible:ring-2 focus-visible:ring-violet-500/60 focus-visible:outline-none disabled:opacity-40"
                         >
                             {s.icon}
                             {s.label}
@@ -169,11 +183,42 @@ export function ElementsPanel({ sheet, result }: PanelProps & { result?: Dieline
                 </div>
             </section>
 
-            {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</p>}
-            {!library && !error && (
-                <p className="flex items-center gap-2 text-xs text-slate-500">
-                    <Loader2 className="size-3.5 animate-spin" /> Loading icons and patterns…
-                </p>
+            {error && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700">
+                    <span>{error}</span>
+                    <button
+                        type="button"
+                        onClick={fetchLibrary}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 py-1 font-semibold text-rose-700 shadow-xs transition hover:bg-rose-100"
+                    >
+                        <RotateCcw className="size-3" />
+                        Retry
+                    </button>
+                </div>
+            )}
+            {loading && !library && (
+                <div className="space-y-2" aria-label="Loading library">
+                    <div className="h-3 w-24 animate-pulse rounded bg-slate-200" />
+                    <div className="grid grid-cols-4 gap-2">
+                        {Array.from({ length: 8 }).map((_, idx) => (
+                            <div key={idx} className="aspect-square animate-pulse rounded-xl bg-slate-100" />
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {library && (library.icons.length > 0 || library.patterns.length > 0) && (
+                <label className="relative flex items-center">
+                    <Search className="pointer-events-none absolute left-3 size-3.5 text-slate-400" />
+                    <input
+                        type="search"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder="Search icons & patterns…"
+                        aria-label="Search icons and patterns"
+                        className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 pr-3 pl-8 text-xs text-slate-900 transition outline-none focus:border-violet-400 focus:bg-white focus:ring-4 focus:ring-violet-100"
+                    />
+                </label>
             )}
 
             {library && library.icons.length > 0 && (
@@ -187,7 +232,7 @@ export function ElementsPanel({ sheet, result }: PanelProps & { result?: Dieline
                                     type="button"
                                     onClick={() => setCategory(c)}
                                     className={cn(
-                                        'rounded-full px-2.5 py-1 text-[11px] font-medium transition',
+                                        'rounded-full px-2.5 py-1 text-[11px] font-medium transition focus-visible:ring-2 focus-visible:ring-violet-500/60 focus-visible:outline-none',
                                         category === c ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
                                     )}
                                 >
@@ -196,21 +241,37 @@ export function ElementsPanel({ sheet, result }: PanelProps & { result?: Dieline
                             ))}
                         </div>
                     )}
-                    <div className="grid grid-cols-4 gap-2">
-                        {icons.map((icon) => (
+                    {icons.length > 0 ? (
+                        <div className="grid grid-cols-4 gap-2">
+                            {icons.map((icon) => (
+                                <button
+                                    key={icon.id}
+                                    type="button"
+                                    title={icon.name}
+                                    aria-label={`Add icon: ${icon.name}`}
+                                    disabled={!sheet}
+                                    onClick={() => sheet && addObject(side, makeIcon(icon, side, sheet))}
+                                    className="flex aspect-square items-center justify-center rounded-xl border border-slate-200 bg-white p-2.5 transition hover:-translate-y-0.5 hover:border-violet-300 hover:shadow-md hover:shadow-violet-100 focus-visible:ring-2 focus-visible:ring-violet-500/60 focus-visible:outline-none disabled:opacity-40"
+                                >
+                                    <img src={icon.src} alt="" className="size-full object-contain" />
+                                </button>
+                            ))}
+                        </div>
+                    ) : (
+                        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-3 py-4 text-center text-xs text-slate-500">
+                            No matching icons found.{' '}
                             <button
-                                key={icon.id}
                                 type="button"
-                                title={icon.name}
-                                aria-label={`Add icon: ${icon.name}`}
-                                disabled={!sheet}
-                                onClick={() => sheet && addObject(side, makeIcon(icon, side, sheet))}
-                                className="flex aspect-square items-center justify-center rounded-xl border border-slate-200 bg-white p-2.5 transition hover:-translate-y-0.5 hover:border-violet-300 hover:shadow-md hover:shadow-violet-100 disabled:opacity-40"
+                                onClick={() => {
+                                    setQuery('');
+                                    setCategory('All');
+                                }}
+                                className="font-semibold text-violet-600 hover:underline"
                             >
-                                <img src={icon.src} alt="" className="size-full object-contain" />
+                                Clear filters
                             </button>
-                        ))}
-                    </div>
+                        </div>
+                    )}
                 </section>
             )}
 
@@ -221,30 +282,36 @@ export function ElementsPanel({ sheet, result }: PanelProps & { result?: Dieline
                         Adds to <span className="font-semibold text-slate-700">{panel ? panel.name : 'the whole box'}</span>.{' '}
                         {panel ? 'Click empty space on the canvas for the whole box.' : 'Click a panel first to pattern just that panel.'}
                     </p>
-                    <div className="grid grid-cols-3 gap-2">
-                        {library.patterns.map((pattern) => (
-                            <button
-                                key={pattern.id}
-                                type="button"
-                                title={pattern.name}
-                                aria-label={`Add pattern: ${pattern.name}`}
-                                disabled={!sheet}
-                                onClick={() => {
-                                    if (!sheet) return;
-                                    // Behind the rest of the artwork; patterns are edited in the list below, not on the canvas.
-                                    addObject(side, makePattern(pattern, side, sheet, panel, sheetOutline(result, sheet)), 'back');
-                                    setSelectedObjectIds([]);
-                                }}
-                                className="group flex flex-col gap-1 rounded-xl border border-slate-200 bg-white p-1.5 text-[10.5px] font-medium text-slate-600 transition hover:-translate-y-0.5 hover:border-violet-300 hover:text-violet-700 disabled:opacity-40"
-                            >
-                                <span
-                                    className="block h-12 w-full rounded-lg border border-slate-100"
-                                    style={{ backgroundImage: `url("${pattern.src}")`, backgroundSize: '20px', backgroundRepeat: 'repeat' }}
-                                />
-                                <span className="truncate">{pattern.name}</span>
-                            </button>
-                        ))}
-                    </div>
+                    {patterns.length > 0 ? (
+                        <div className="grid grid-cols-3 gap-2">
+                            {patterns.map((pattern) => (
+                                <button
+                                    key={pattern.id}
+                                    type="button"
+                                    title={pattern.name}
+                                    aria-label={`Add pattern: ${pattern.name}`}
+                                    disabled={!sheet}
+                                    onClick={() => {
+                                        if (!sheet) return;
+                                        // Behind the rest of the artwork; patterns are edited in the list below, not on the canvas.
+                                        addObject(side, makePattern(pattern, side, sheet, panel, sheetOutline(result, sheet)), 'back');
+                                        setSelectedObjectIds([]);
+                                    }}
+                                    className="group flex flex-col gap-1 rounded-xl border border-slate-200 bg-white p-1.5 text-[10.5px] font-medium text-slate-600 transition hover:-translate-y-0.5 hover:border-violet-300 hover:text-violet-700 focus-visible:ring-2 focus-visible:ring-violet-500/60 focus-visible:outline-none disabled:opacity-40"
+                                >
+                                    <span
+                                        className="block h-12 w-full rounded-lg border border-slate-100"
+                                        style={{ backgroundImage: `url("${pattern.src}")`, backgroundSize: '20px', backgroundRepeat: 'repeat' }}
+                                    />
+                                    <span className="truncate">{pattern.name}</span>
+                                </button>
+                            ))}
+                        </div>
+                    ) : (
+                        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-3 py-4 text-center text-xs text-slate-500">
+                            No matching patterns found.
+                        </div>
+                    )}
                 </section>
             )}
 
@@ -448,14 +515,23 @@ export function UploadsPanel({ sheet }: PanelProps) {
     const { side, addObject } = useAdd();
     const inputRef = useRef<HTMLInputElement>(null);
     const [assets, setAssets] = useState<UploadedAsset[]>([]);
+    const [loadingList, setLoadingList] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    useEffect(() => {
+    const fetchUploads = useCallback(() => {
+        setLoadingList(true);
+        setLoadError(null);
         listUploads()
             .then((r) => setAssets(r.data))
-            .catch(() => setAssets([]));
+            .catch(() => setLoadError('Could not load your uploaded images.'))
+            .finally(() => setLoadingList(false));
     }, []);
+
+    useEffect(() => {
+        fetchUploads();
+    }, [fetchUploads]);
 
     const place = async (asset: UploadedAsset) => {
         if (!sheet) return;
@@ -508,8 +584,34 @@ export function UploadsPanel({ sheet }: PanelProps) {
                 <span className="font-medium">{busy ? 'Uploading…' : 'Upload images'}</span>
                 <span className="text-xs text-slate-400">JPG, PNG or SVG · up to 10 MB · or drop here</span>
             </button>
-            {error && <p className="rounded-md bg-rose-50 p-2 text-xs text-rose-700">{error}</p>}
-            {assets.length > 0 && (
+            {error && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                    <span>{error}</span>
+                    <button type="button" onClick={() => setError(null)} className="font-semibold hover:underline">
+                        Dismiss
+                    </button>
+                </div>
+            )}
+            {loadError && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                    <span>{loadError}</span>
+                    <button
+                        type="button"
+                        onClick={fetchUploads}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 py-1 font-semibold text-rose-700 shadow-xs hover:bg-rose-100"
+                    >
+                        <RotateCcw className="size-3" />
+                        Retry
+                    </button>
+                </div>
+            )}
+            {loadingList ? (
+                <div className="grid grid-cols-3 gap-2" aria-label="Loading uploads">
+                    {Array.from({ length: 3 }).map((_, idx) => (
+                        <div key={idx} className="aspect-square animate-pulse rounded-md bg-slate-100" />
+                    ))}
+                </div>
+            ) : assets.length > 0 ? (
                 <div>
                     <h3 className="mb-2 text-[11px] font-bold tracking-[0.08em] text-slate-400 uppercase">Your uploads</h3>
                     <div className="grid grid-cols-3 gap-2">
@@ -519,13 +621,21 @@ export function UploadsPanel({ sheet }: PanelProps) {
                                 type="button"
                                 title={a.name ?? 'Image'}
                                 onClick={() => place(a)}
-                                className="aspect-square overflow-hidden rounded-md border border-slate-200 bg-[repeating-conic-gradient(#f1f5f9_0%_25%,#fff_0%_50%)] bg-[length:12px_12px] hover:ring-2 hover:ring-indigo-400"
+                                className="aspect-square overflow-hidden rounded-md border border-slate-200 bg-[repeating-conic-gradient(#f1f5f9_0%_25%,#fff_0%_50%)] bg-[length:12px_12px] transition hover:ring-2 hover:ring-indigo-400 focus-visible:ring-2 focus-visible:ring-violet-500/60 focus-visible:outline-none"
                             >
                                 <img src={a.thumbnail_url ?? a.url} alt={a.name ?? ''} className="h-full w-full object-contain" loading="lazy" />
                             </button>
                         ))}
                     </div>
                 </div>
+            ) : (
+                !loadError && (
+                    <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-6 text-center">
+                        <ImageOff className="size-5 text-slate-400" />
+                        <p className="text-xs font-medium text-slate-600">No uploads yet</p>
+                        <p className="text-[11px] text-slate-400">Upload a logo or photo above to place it on your packaging.</p>
+                    </div>
+                )
             )}
         </div>
     );

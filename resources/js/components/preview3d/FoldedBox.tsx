@@ -2,7 +2,7 @@ import { buildFoldTree, nodeQuaternion, panelFoldProgress, type FoldNode } from 
 import { layerFade, panelLayers } from '@/lib/three/layers';
 import type { ResolvedFinishProps } from '@/lib/three/materials';
 import type { DielineResult } from '@/types/design';
-import { useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import { ExtrudeGeometry, Quaternion, Shape, Vector2, Vector3, type BufferGeometry, type Texture } from 'three';
 
 type Props = {
@@ -89,7 +89,7 @@ type NodeProps = Omit<Props, 'result' | 'orientation' | 'position' | 'hingeRotat
     layers: Map<string, number>;
 };
 
-function PanelNode({ node, sheet, ...props }: NodeProps) {
+const PanelNode = memo(function PanelNode({ node, sheet, ...props }: NodeProps) {
     const geometry = usePanelGeometry(node, props.thickness, sheet);
     const quaternion = useMemo(() => nodeQuaternion(node, props.progress), [node, props.progress]);
     const selected = props.selectedPanelId === node.panel.id;
@@ -167,7 +167,7 @@ function PanelNode({ node, sheet, ...props }: NodeProps) {
             ))}
         </group>
     );
-}
+});
 
 /** Folds one piece's panels around their hinges and puts it where the assembly says. */
 export default function FoldedBox({ result, orientation, position, hingeRotation, ...props }: Props) {

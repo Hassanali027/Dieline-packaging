@@ -125,7 +125,13 @@ export default function EditorPage({ products, activeProduct, savedDesign, share
     const currentProduct = products.find((p) => p.style === params?.style) ?? activeProduct;
     // fileId is "<file name>-<upload stamp>": show the file's own name, without stamp or extension.
     const uploadName =
-        source.kind === 'uploaded-dieline' ? source.fileId.replace(/-[a-z0-9]+$/i, '').replace(/\.[a-z0-9]+$/i, '') || 'Custom dieline' : null;
+        source.kind === 'uploaded-dieline'
+            ? source.fileId.replace(/-[a-z0-9]+$/i, '').replace(/\.[a-z0-9]+$/i, '') || 'Custom dieline'
+            : source.kind === 'uploaded-model'
+              ? 'Custom 3D Model'
+              : source.kind === 'photo-mockup'
+                ? 'Photo Mockup'
+                : null;
     const editorTitle = uploadName ?? currentProduct?.name ?? 'Box';
     const defaultDesignName = `${editorTitle} design`;
 

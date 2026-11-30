@@ -1,9 +1,10 @@
 import { fromMm, generateDieline, isStyleSupported, LIMITS, round, toMm } from '@/lib/dieline';
 import { parseUploadedDielineFile, scaleUploadedDieline } from '@/lib/dieline/upload';
+import { uploadAndActivateGlb, uploadAndActivatePhotoMockup } from '@/lib/three/customBoxUpload';
 import { cn } from '@/lib/utils';
 import { useEditorStore } from '@/store/useEditorStore';
 import type { BoxParams, DielineResult } from '@/types/design';
-import { Clock3, Scissors, Upload } from 'lucide-react';
+import { Box, Clock3, Image as ImageIcon, Loader2, Scissors, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import MaterialPicker from './MaterialPicker';
 import type { ProductItem } from './types';
@@ -222,7 +223,10 @@ export default function BoxSettings({ products, params, onPickProduct }: Omit<Pr
     const lineTaggingMode = useEditorStore((s) => s.lineTaggingMode);
     const setLineTaggingMode = useEditorStore((s) => s.setLineTaggingMode);
     const dielineInputRef = useRef<HTMLInputElement>(null);
+    const glbInputRef = useRef<HTMLInputElement>(null);
+    const photoInputRef = useRef<HTMLInputElement>(null);
     const [dielineError, setDielineError] = useState<string | null>(null);
+    const [customBusy, setCustomBusy] = useState<'glb' | 'photo' | null>(null);
 
     const onUploadDieline = async (file: File | undefined) => {
         if (!file) return;
@@ -235,6 +239,34 @@ export default function BoxSettings({ products, params, onPickProduct }: Omit<Pr
             setDielineError((e as Error).message || 'Could not parse dieline file.');
         } finally {
             if (dielineInputRef.current) dielineInputRef.current.value = '';
+        }
+    };
+
+    const onUploadGlb = async (file: File | undefined) => {
+        if (!file) return;
+        setDielineError(null);
+        setCustomBusy('glb');
+        try {
+            await uploadAndActivateGlb(file);
+        } catch (e) {
+            setDielineError((e as Error).message || 'Could not load 3D GLB model.');
+        } finally {
+            setCustomBusy(null);
+            if (glbInputRef.current) glbInputRef.current.value = '';
+        }
+    };
+
+    const onUploadPhoto = async (file: File | undefined) => {
+        if (!file) return;
+        setDielineError(null);
+        setCustomBusy('photo');
+        try {
+            await uploadAndActivatePhotoMockup(file);
+        } catch (e) {
+            setDielineError((e as Error).message || 'Could not upload mockup photo.');
+        } finally {
+            setCustomBusy(null);
+            if (photoInputRef.current) photoInputRef.current.value = '';
         }
     };
 
@@ -301,7 +333,7 @@ export default function BoxSettings({ products, params, onPickProduct }: Omit<Pr
             </section>
 
             <section>
-                <SectionTitle>Custom dieline (SVG / DXF)</SectionTitle>
+                <SectionTitle>Custom upload (Dieline / 3D / Photo)</SectionTitle>
                 <input
                     ref={dielineInputRef}
                     type="file"
@@ -309,14 +341,50 @@ export default function BoxSettings({ products, params, onPickProduct }: Omit<Pr
                     className="hidden"
                     onChange={(e) => void onUploadDieline(e.target.files?.[0])}
                 />
-                <button
-                    type="button"
-                    onClick={() => dielineInputRef.current?.click()}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:border-violet-400 hover:bg-violet-50/50 hover:text-violet-700"
-                >
-                    <Upload className="size-3.5" />
-                    Upload custom dieline
-                </button>
+                <input
+                    ref={glbInputRef}
+                    type="file"
+                    accept=".glb,model/gltf-binary"
+                    className="hidden"
+                    onChange={(e) => void onUploadGlb(e.target.files?.[0])}
+                />
+                <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                    className="hidden"
+                    onChange={(e) => void onUploadPhoto(e.target.files?.[0])}
+                />
+                <div className="flex flex-col gap-2">
+                    <button
+                        type="button"
+                        onClick={() => dielineInputRef.current?.click()}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:border-violet-400 hover:bg-violet-50/50 hover:text-violet-700"
+                    >
+                        <Upload className="size-3.5" />
+                        Upload custom dieline (SVG / DXF)
+                    </button>
+                    <div className="grid grid-cols-2 gap-2">
+                        <button
+                            type="button"
+                            disabled={customBusy !== null}
+                            onClick={() => glbInputRef.current?.click()}
+                            className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-2.5 py-2 text-[11px] font-semibold text-slate-700 transition hover:border-violet-400 hover:bg-violet-50/50 hover:text-violet-700 disabled:opacity-60"
+                        >
+                            {customBusy === 'glb' ? <Loader2 className="size-3.5 animate-spin" /> : <Box className="size-3.5" />}
+                            {customBusy === 'glb' ? 'Validating…' : '3D GLB'}
+                        </button>
+                        <button
+                            type="button"
+                            disabled={customBusy !== null}
+                            onClick={() => photoInputRef.current?.click()}
+                            className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-2.5 py-2 text-[11px] font-semibold text-slate-700 transition hover:border-violet-400 hover:bg-violet-50/50 hover:text-violet-700 disabled:opacity-60"
+                        >
+                            {customBusy === 'photo' ? <Loader2 className="size-3.5 animate-spin" /> : <ImageIcon className="size-3.5" />}
+                            {customBusy === 'photo' ? 'Uploading…' : 'Photo mockup'}
+                        </button>
+                    </div>
+                </div>
                 {dielineError && <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">{dielineError}</p>}
                 {source.kind === 'uploaded-dieline' && <UploadedSize />}
                 {source.kind === 'uploaded-dieline' && (

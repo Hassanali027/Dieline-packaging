@@ -1,9 +1,10 @@
-import { ApiError, listUploads, MAX_UPLOAD_BYTES, UPLOAD_ACCEPT, uploadImage, type Library, type UploadedAsset } from '@/lib/api';
+import { ApiError, deleteUpload, listUploads, MAX_UPLOAD_BYTES, UPLOAD_ACCEPT, uploadImage, type Library, type UploadedAsset } from '@/lib/api';
 import { ensureFont, FONT_COMBOS, QUICK_TEXTS } from '@/lib/fonts';
+import { uploadAndActivateGlb, uploadAndActivatePhotoMockup } from '@/lib/three/customBoxUpload';
 import { cn } from '@/lib/utils';
 import { surfaceObjects, useEditorStore } from '@/store/useEditorStore';
 import type { CanvasObject, DielineResult } from '@/types/design';
-import { Barcode, Circle, ImageOff, Loader2, Minus, QrCode, RotateCcw, Search, Square, Trash2, Triangle, Upload } from 'lucide-react';
+import { Barcode, Box, Circle, Image as ImageIcon, ImageOff, Loader2, Minus, QrCode, RotateCcw, Search, Square, Trash2, Triangle, Upload } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     BARCODE_FORMATS,
@@ -514,10 +515,13 @@ function loadNaturalSize(url: string): Promise<{ width: number; height: number }
 export function UploadsPanel({ sheet }: PanelProps) {
     const { side, addObject } = useAdd();
     const inputRef = useRef<HTMLInputElement>(null);
+    const glbInputRef = useRef<HTMLInputElement>(null);
+    const photoInputRef = useRef<HTMLInputElement>(null);
     const [assets, setAssets] = useState<UploadedAsset[]>([]);
     const [loadingList, setLoadingList] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
+    const [customBusy, setCustomBusy] = useState<'glb' | 'photo' | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     const fetchUploads = useCallback(() => {
@@ -605,6 +609,70 @@ export function UploadsPanel({ sheet }: PanelProps) {
                     </button>
                 </div>
             )}
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+                <h3 className="mb-1.5 text-[11px] font-bold tracking-[0.08em] text-slate-400 uppercase">3D Model / Photo Mockup</h3>
+                <p className="mb-2 text-[11px] text-slate-500">Upload your own GLB model (UV mapped) or box photo for 4-corner mockup.</p>
+                <input
+                    ref={glbInputRef}
+                    type="file"
+                    accept=".glb,model/gltf-binary"
+                    className="hidden"
+                    onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setError(null);
+                        setCustomBusy('glb');
+                        try {
+                            await uploadAndActivateGlb(file);
+                        } catch (err) {
+                            setError((err as Error).message || 'Could not load 3D GLB model.');
+                        } finally {
+                            setCustomBusy(null);
+                            if (glbInputRef.current) glbInputRef.current.value = '';
+                        }
+                    }}
+                />
+                <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                    className="hidden"
+                    onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setError(null);
+                        setCustomBusy('photo');
+                        try {
+                            await uploadAndActivatePhotoMockup(file);
+                        } catch (err) {
+                            setError((err as Error).message || 'Could not upload mockup photo.');
+                        } finally {
+                            setCustomBusy(null);
+                            if (photoInputRef.current) photoInputRef.current.value = '';
+                        }
+                    }}
+                />
+                <div className="grid grid-cols-2 gap-2">
+                    <button
+                        type="button"
+                        disabled={customBusy !== null}
+                        onClick={() => glbInputRef.current?.click()}
+                        className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-700 transition hover:border-violet-400 hover:bg-violet-50/50 hover:text-violet-700 disabled:opacity-60"
+                    >
+                        {customBusy === 'glb' ? <Loader2 className="size-3.5 animate-spin" /> : <Box className="size-3.5" />}
+                        {customBusy === 'glb' ? 'Validating…' : '3D GLB'}
+                    </button>
+                    <button
+                        type="button"
+                        disabled={customBusy !== null}
+                        onClick={() => photoInputRef.current?.click()}
+                        className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-700 transition hover:border-violet-400 hover:bg-violet-50/50 hover:text-violet-700 disabled:opacity-60"
+                    >
+                        {customBusy === 'photo' ? <Loader2 className="size-3.5 animate-spin" /> : <ImageIcon className="size-3.5" />}
+                        {customBusy === 'photo' ? 'Uploading…' : 'Photo mockup'}
+                    </button>
+                </div>
+            </div>
             {loadingList ? (
                 <div className="grid grid-cols-3 gap-2" aria-label="Loading uploads">
                     {Array.from({ length: 3 }).map((_, idx) => (
@@ -616,15 +684,34 @@ export function UploadsPanel({ sheet }: PanelProps) {
                     <h3 className="mb-2 text-[11px] font-bold tracking-[0.08em] text-slate-400 uppercase">Your uploads</h3>
                     <div className="grid grid-cols-3 gap-2">
                         {assets.map((a) => (
-                            <button
-                                key={a.id}
-                                type="button"
-                                title={a.name ?? 'Image'}
-                                onClick={() => place(a)}
-                                className="aspect-square overflow-hidden rounded-md border border-slate-200 bg-[repeating-conic-gradient(#f1f5f9_0%_25%,#fff_0%_50%)] bg-[length:12px_12px] transition hover:ring-2 hover:ring-indigo-400 focus-visible:ring-2 focus-visible:ring-violet-500/60 focus-visible:outline-none"
-                            >
-                                <img src={a.thumbnail_url ?? a.url} alt={a.name ?? ''} className="h-full w-full object-contain" loading="lazy" />
-                            </button>
+                            <div key={a.id} className="group relative aspect-square">
+                                <button
+                                    type="button"
+                                    title={a.name ?? 'Image'}
+                                    onClick={() => place(a)}
+                                    className="h-full w-full overflow-hidden rounded-md border border-slate-200 bg-[repeating-conic-gradient(#f1f5f9_0%_25%,#fff_0%_50%)] bg-[length:12px_12px] transition hover:ring-2 hover:ring-indigo-400 focus-visible:ring-2 focus-visible:ring-violet-500/60 focus-visible:outline-none"
+                                >
+                                    <img src={a.thumbnail_url ?? a.url} alt={a.name ?? ''} className="h-full w-full object-contain" loading="lazy" />
+                                </button>
+                                <button
+                                    type="button"
+                                    title="Delete upload"
+                                    aria-label={`Delete ${a.name ?? 'upload'}`}
+                                    onClick={async (e) => {
+                                        e.stopPropagation();
+                                        setError(null);
+                                        try {
+                                            await deleteUpload(a.id);
+                                            setAssets((list) => list.filter((item) => item.id !== a.id));
+                                        } catch (err) {
+                                            setError((err as Error).message || 'Could not delete upload.');
+                                        }
+                                    }}
+                                    className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-md bg-slate-900/75 text-white opacity-0 shadow-sm transition group-hover:opacity-100 hover:bg-rose-600 focus:opacity-100"
+                                >
+                                    <Trash2 className="size-3" />
+                                </button>
+                            </div>
                         ))}
                     </div>
                 </div>

@@ -57,6 +57,10 @@ export function listUploads(): Promise<{ data: UploadedAsset[] }> {
     return api('/api/uploads');
 }
 
+export function deleteUpload(id: number): Promise<void> {
+    return api(`/api/uploads/${id}`, { method: 'DELETE' });
+}
+
 export type SavedDesign = { id: number; name: string; data: Design; updated_at: string };
 
 /** Creates the design the first time (no id), updates it afterwards. */
@@ -138,4 +142,38 @@ export type Library = { icons: LibraryIcon[]; patterns: LibraryPattern[]; materi
 /** Active icons, patterns and materials, managed by admins in Filament (Library group). */
 export function fetchLibrary(): Promise<{ data: Library }> {
     return api('/api/library');
+}
+
+export type CustomBoxUploadItem = {
+    id: number;
+    kind: 'dieline' | 'model' | 'photo';
+    status: 'pending' | 'ready' | 'needs-review' | 'approved' | 'rejected';
+    name: string;
+    size: number;
+    format: string;
+    file_url: string | null;
+    meta: Record<string, unknown> | null;
+    error: string | null;
+    created_at: string | null;
+};
+
+export function uploadCustomBox(file: File): Promise<{ data: CustomBoxUploadItem }> {
+    const form = new FormData();
+    form.append('file', file);
+    return api('/api/custom-boxes', { method: 'POST', body: form });
+}
+
+export function getCustomBox(id: number): Promise<{ data: CustomBoxUploadItem }> {
+    return api(`/api/custom-boxes/${id}`);
+}
+
+/** Polls `/api/custom-boxes/{id}` until background validation/conversion finishes. */
+export async function pollCustomBoxReady(id: number, intervalMs = 800, maxAttempts = 25): Promise<CustomBoxUploadItem> {
+    for (let i = 0; i < maxAttempts; i++) {
+        const { data } = await getCustomBox(id);
+        if (data.status !== 'pending') return data;
+        await new Promise((r) => window.setTimeout(r, intervalMs));
+    }
+    const { data } = await getCustomBox(id);
+    return data;
 }

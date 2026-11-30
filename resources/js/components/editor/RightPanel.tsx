@@ -1,16 +1,20 @@
 import FoldMappingPanel from '@/components/preview3d/FoldMappingPanel';
+import PhotoMockupViewer from '@/components/preview3d/PhotoMockupViewer';
 import type { SheetTextures } from '@/hooks/use-sheet-textures';
 import { toMm } from '@/lib/dieline';
 import { downloadText } from '@/lib/export/download';
 import { dielineToDxf } from '@/lib/export/dxf';
 import { dielineFileName, dielineToSvg } from '@/lib/export/svg';
 import { materialColor } from '@/lib/three/materials';
+import { defaultMockupQuad } from '@/lib/three/perspective';
+import { downloadDataUrl } from '@/lib/three/screenshot';
 import { cn } from '@/lib/utils';
 import { surfaceObjects, useEditorStore, type CameraPreset } from '@/store/useEditorStore';
 import type { BoxParams, DielineResult } from '@/types/design';
 import {
     AlertTriangle,
     Box,
+    Camera,
     Download,
     Eye,
     FileText,
@@ -23,7 +27,7 @@ import {
     Sparkles,
     X,
 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LOW_PRINT_DPI, lowDpiImages } from './objects';
 import { OnboardingCoachmark, type useOnboardingTour } from './OnboardingTour';
 import { exportPrintPdf } from './printPdf';
@@ -86,6 +90,8 @@ export default function RightPanel({ result, sheetResult, params, textures, open
     const setCameraPreset = useEditorStore((s) => s.setCameraPreset);
     const source = useEditorStore((s) => s.design.source);
     const updateUploadedPanels = useEditorStore((s) => s.updateUploadedPanels);
+    const updateMockupQuad = useEditorStore((s) => s.updateMockupQuad);
+    const designName = useEditorStore((s) => s.designMeta.name);
     const material = useEditorStore((s) => s.design.material);
     const finish = useEditorStore((s) => s.design.finish);
     const setFinish = useEditorStore((s) => s.setFinish);
@@ -97,6 +103,20 @@ export default function RightPanel({ result, sheetResult, params, textures, open
     const setSelectedObjectIds = useEditorStore((s) => s.setSelectedObjectIds);
     const objects = useEditorStore((s) => surfaceObjects(s.design, activePart, activeSide));
     const dpiWarnings = useMemo(() => lowDpiImages(objects), [objects]);
+    const captureRef = useRef<(() => string | null) | null>(null);
+    const [modelError, setModelError] = useState<string | null>(null);
+
+    const registerCapture = useCallback((fn: (() => string | null) | null) => {
+        captureRef.current = fn;
+    }, []);
+
+    const downloadScreenshot = () => {
+        const dataUrl = captureRef.current?.();
+        if (!dataUrl) return;
+        const base = (designName || params?.style || 'dieline').toLowerCase().replace(/[^a-z0-9-_]+/g, '-');
+        const suffix = source.kind === 'photo-mockup' ? 'mockup' : '3d';
+        downloadDataUrl(`${base}-${suffix}.png`, dataUrl);
+    };
 
     const size = params
         ? {
@@ -108,67 +128,104 @@ export default function RightPanel({ result, sheetResult, params, textures, open
         : null;
 
     const rigid = !!result?.parts?.length;
+    const isPhotoMockup = source.kind === 'photo-mockup';
+    const isGlbModel = source.kind === 'uploaded-model';
     const selectedPanel = result?.panels.find((p) => p.id === selectedPanelId) ?? null;
 
     const studioCard = (
         <section className="editor-studio relative shrink-0 overflow-hidden rounded-3xl shadow-xl ring-1 shadow-slate-900/20 ring-black/10">
             <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold tracking-wide text-white/80 uppercase backdrop-blur">
                 <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />
-                Live 3D
+                {isPhotoMockup ? 'Photo Mockup' : isGlbModel ? '3D Model' : 'Live 3D'}
             </div>
-            <button
-                type="button"
-                onClick={toggleXRay}
-                className={cn(
-                    'absolute top-3 right-3 z-10 flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold tracking-wide uppercase backdrop-blur transition focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:outline-none',
-                    xRay ? 'bg-violet-500 text-white shadow' : 'bg-white/10 text-white/80 hover:bg-white/20',
+            <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
+                <button
+                    type="button"
+                    onClick={downloadScreenshot}
+                    title={isPhotoMockup ? 'Export mockup PNG' : 'Export 3D PNG screenshot'}
+                    className="flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold tracking-wide text-white/80 uppercase backdrop-blur transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:outline-none"
+                >
+                    <Camera className="size-3" />
+                    PNG
+                </button>
+                {!isPhotoMockup && (
+                    <button
+                        type="button"
+                        onClick={toggleXRay}
+                        className={cn(
+                            'flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold tracking-wide uppercase backdrop-blur transition focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:outline-none',
+                            xRay ? 'bg-violet-500 text-white shadow' : 'bg-white/10 text-white/80 hover:bg-white/20',
+                        )}
+                    >
+                        <Eye className="size-3" />
+                        X-Ray
+                    </button>
                 )}
-            >
-                <Eye className="size-3" />
-                X-Ray
-            </button>
+            </div>
             <div className="relative aspect-[1/1]">
-                <Suspense fallback={<div className="flex h-full items-center justify-center text-xs text-white/50">Loading 3D…</div>}>
-                    <Preview3D
-                        result={result}
-                        style={params?.style}
+                {isPhotoMockup ? (
+                    <PhotoMockupViewer
+                        photoUrl={source.photoUrl}
+                        quad={source.quad}
                         textures={textures}
-                        size={size}
-                        progress={foldProgress}
-                        material={material}
-                        finish={finish}
-                        xRay={xRay}
-                        faceColors={faceColors}
-                        cameraPreset={cameraPreset}
-                        selectedPanelId={selectedPanelId}
-                        onSelectPanel={setSelectedPanelId}
+                        onChangeQuad={updateMockupQuad}
+                        onResetQuad={() => updateMockupQuad(defaultMockupQuad())}
+                        onRegisterCapture={registerCapture}
                     />
-                </Suspense>
-                {!result && (
-                    <div className="absolute inset-0 flex items-center justify-center p-8 text-center text-xs text-white/60">
-                        3D preview appears when this box style has a dieline.
-                    </div>
+                ) : (
+                    <>
+                        <Suspense fallback={<div className="flex h-full items-center justify-center text-xs text-white/50">Loading 3D…</div>}>
+                            <Preview3D
+                                result={result}
+                                style={params?.style}
+                                textures={textures}
+                                size={size}
+                                progress={foldProgress}
+                                material={material}
+                                finish={finish}
+                                xRay={xRay}
+                                faceColors={faceColors}
+                                cameraPreset={cameraPreset}
+                                selectedPanelId={selectedPanelId}
+                                onSelectPanel={setSelectedPanelId}
+                                onRegisterCapture={registerCapture}
+                                onModelLoadError={setModelError}
+                            />
+                        </Suspense>
+                        {!result && !isGlbModel && (
+                            <div className="absolute inset-0 flex items-center justify-center p-8 text-center text-xs text-white/60">
+                                3D preview appears when this box style has a dieline.
+                            </div>
+                        )}
+                        {modelError && isGlbModel && (
+                            <div className="absolute inset-x-4 bottom-16 rounded-xl bg-rose-950/90 p-2.5 text-center text-xs text-rose-200">
+                                {modelError}
+                            </div>
+                        )}
+                    </>
                 )}
             </div>
             {/* Camera presets, docked on the viewer */}
-            <div className="absolute inset-x-3 bottom-3 z-10 flex justify-center">
-                <div className="flex gap-0.5 rounded-2xl bg-black/35 p-1 ring-1 ring-white/10 backdrop-blur-md">
-                    {PRESETS.map((p) => (
-                        <button
-                            key={p.id}
-                            type="button"
-                            title={`${p.label} view`}
-                            onClick={() => setCameraPreset(p.id)}
-                            className={cn(
-                                'rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:outline-none',
-                                cameraPreset === p.id ? 'bg-white text-slate-900 shadow' : 'text-white/70 hover:bg-white/10 hover:text-white',
-                            )}
-                        >
-                            {p.label}
-                        </button>
-                    ))}
+            {!isPhotoMockup && (
+                <div className="absolute inset-x-3 bottom-3 z-10 flex justify-center">
+                    <div className="flex gap-0.5 rounded-2xl bg-black/35 p-1 ring-1 ring-white/10 backdrop-blur-md">
+                        {PRESETS.map((p) => (
+                            <button
+                                key={p.id}
+                                type="button"
+                                title={`${p.label} view`}
+                                onClick={() => setCameraPreset(p.id)}
+                                className={cn(
+                                    'rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:outline-none',
+                                    cameraPreset === p.id ? 'bg-white text-slate-900 shadow' : 'text-white/70 hover:bg-white/10 hover:text-white',
+                                )}
+                            >
+                                {p.label}
+                            </button>
+                        ))}
+                    </div>
                 </div>
-            </div>
+            )}
         </section>
     );
 
@@ -205,10 +262,11 @@ export default function RightPanel({ result, sheetResult, params, textures, open
                 )}
 
                 {/* Open / close */}
-                <FoldCard style={params?.style} rigid={rigid} />
+                {!isPhotoMockup && !isGlbModel && <FoldCard style={params?.style} rigid={rigid} />}
 
                 {/* Surface finish */}
-                <Card title="Finish" icon={<Sparkles className="size-3.5" />}>
+                {!isPhotoMockup && (
+                    <Card title="Finish" icon={<Sparkles className="size-3.5" />}>
                     <div className="flex flex-col gap-2.5">
                         <div className="grid grid-cols-3 gap-1.5">
                             {(['matte', 'gloss', 'soft-touch'] as const).map((lam) => (
@@ -258,6 +316,7 @@ export default function RightPanel({ result, sheetResult, params, textures, open
                         </div>
                     </div>
                 </Card>
+                )}
 
                 {source.kind === 'uploaded-dieline' && (
                     <FoldMappingPanel
@@ -370,7 +429,28 @@ export default function RightPanel({ result, sheetResult, params, textures, open
                     </Card>
                 )}
 
-                {sheet && (
+                {(result || isPhotoMockup || isGlbModel) && (
+                    <button
+                        type="button"
+                        onClick={downloadScreenshot}
+                        className="group flex shrink-0 items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 text-left transition hover:border-violet-300 hover:shadow-md hover:shadow-violet-100"
+                    >
+                        <span className="flex size-10 items-center justify-center rounded-xl bg-slate-900 text-white transition group-hover:bg-violet-600">
+                            <Camera className="size-4" />
+                        </span>
+                        <span className="flex-1">
+                            <span className="block text-sm font-semibold text-slate-900">
+                                {isPhotoMockup ? 'Download mockup PNG' : 'Download 3D PNG'}
+                            </span>
+                            <span className="block text-[11px] text-slate-500">
+                                {isPhotoMockup ? 'High-res perspective composite' : '3D studio snapshot'}
+                            </span>
+                        </span>
+                        <Download className="size-4 text-slate-400 transition group-hover:text-violet-600" />
+                    </button>
+                )}
+
+                {sheet && !isPhotoMockup && (
                     <div className="flex flex-col gap-2">
                         <button
                             type="button"
@@ -403,7 +483,7 @@ export default function RightPanel({ result, sheetResult, params, textures, open
                     </div>
                 )}
 
-                {result && <PrintPdfButton result={result} params={params} />}
+                {result && !isPhotoMockup && <PrintPdfButton result={result} params={params} />}
             </aside>
         </>
     );

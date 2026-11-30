@@ -1,5 +1,5 @@
 import { panelsFromLineTags } from '@/lib/dieline/uploadedSvg';
-import type { BoxParams, BoxSource, CanvasObject, Design, DesignPartKey, Panel } from '@/types/design';
+import type { BoxParams, BoxSource, CanvasObject, Design, DesignPartKey, Panel, Pt, UvFace } from '@/types/design';
 import { temporal } from 'zundo';
 import { create } from 'zustand';
 
@@ -105,6 +105,8 @@ export interface EditorState {
     setMaterial: (material: Design['material']) => void;
     setFinish: (finish: Partial<NonNullable<Design['finish']>>) => void;
     updateUploadedPanels: (panels: Panel[], foldMapped?: boolean) => void;
+    updateModelUvLayout: (uvLayout: UvFace[]) => void;
+    updateMockupQuad: (quad: [Pt, Pt, Pt, Pt]) => void;
     setFaceColor: (panelId: string, color: string | null) => void;
     setObjects: (side: BoxSide, objects: CanvasObject[]) => void;
     /**
@@ -260,6 +262,26 @@ export const useEditorStore = create<EditorState>()(
                         design: {
                             ...state.design,
                             source: { ...state.design.source, panels, foldMapped },
+                        },
+                    };
+                }),
+            updateModelUvLayout: (uvLayout) =>
+                set((state) => {
+                    if (state.design.source.kind !== 'uploaded-model') return state;
+                    return {
+                        design: {
+                            ...state.design,
+                            source: { ...state.design.source, uvLayout },
+                        },
+                    };
+                }),
+            updateMockupQuad: (quad) =>
+                set((state) => {
+                    if (state.design.source.kind !== 'photo-mockup') return state;
+                    return {
+                        design: {
+                            ...state.design,
+                            source: { ...state.design.source, quad },
                         },
                     };
                 }),

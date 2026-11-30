@@ -73,4 +73,21 @@ class UploadController extends Controller
 
         return response()->json(['data' => $asset->toEditorArray()], 201);
     }
+
+    public function destroy(Request $request, Asset $asset): JsonResponse
+    {
+        abort_unless($asset->owner_session === GuestKey::for($request), 403);
+
+        $disk = Storage::disk($asset->disk);
+        if ($asset->path && $disk->exists($asset->path)) {
+            $disk->delete($asset->path);
+        }
+        if ($asset->thumbnail_path && $disk->exists($asset->thumbnail_path)) {
+            $disk->delete($asset->thumbnail_path);
+        }
+
+        $asset->delete();
+
+        return response()->json(null, 204);
+    }
 }

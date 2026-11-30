@@ -25,6 +25,7 @@ Route::get('/s/{token}', [EditorController::class, 'shared'])->where('token', '[
 Route::prefix('api')->name('api.')->middleware('throttle:120,1')->group(function () {
     Route::get('uploads', [UploadController::class, 'index'])->name('uploads.index');
     Route::post('uploads', [UploadController::class, 'store'])->middleware('throttle:30,1')->name('uploads.store');
+    Route::delete('uploads/{asset}', [UploadController::class, 'destroy'])->name('uploads.destroy');
 
     Route::apiResource('designs', DesignController::class);
 

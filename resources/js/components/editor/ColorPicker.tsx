@@ -14,9 +14,9 @@ import { createPortal } from 'react-dom';
 
 const PRESETS = ['#0f172a', '#ffffff', '#64748b', '#dc2626', '#ea580c', '#f59e0b', '#16a34a', '#0d9488', '#2563eb', '#4f46e5', '#7c3aed', '#db2777'];
 
-type Hsv = { h: number; s: number; v: number };
+export type Hsv = { h: number; s: number; v: number };
 
-function hexToHsv(hex: string): Hsv {
+export function hexToHsv(hex: string): Hsv {
     const m = /^#?([0-9a-f]{6})$/i.exec(hex);
     const n = m ? parseInt(m[1], 16) : 0;
     const r = ((n >> 16) & 255) / 255;
@@ -42,10 +42,10 @@ export function hsvToHex({ h, s, v }: Hsv): string {
     return `#${[f(5), f(3), f(1)].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 }
 
-const isHex = (v: string) => /^#[0-9a-f]{6}$/i.test(v);
+export const isHex = (v: string) => /^#[0-9a-f]{6}$/i.test(v);
 
 /** Pointer drag inside an element, reporting the position as 0..1 fractions. */
-function useDrag(onMove: (x: number, y: number) => void) {
+export function useDrag(onMove: (x: number, y: number) => void) {
     const ref = useRef<HTMLDivElement>(null);
     const move = (e: PointerEvent | ReactPointerEvent) => {
         const r = ref.current?.getBoundingClientRect();

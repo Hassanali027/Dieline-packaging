@@ -68,7 +68,9 @@ function CameraRig({ preset, bounds }: { preset: CameraPreset; bounds: Box3 }) {
 /** Everything the assembly ever occupies (closed and fully open), in world mm. */
 function assemblyBounds(style: BoxStyle | undefined, result: DielineResult, thickness: number): Box3 {
     const box = new Box3();
-    for (const progress of [0, 1]) {
+    // Rigid boxes open by moving parts (drawer, lid, cover): frame both states. A folding box
+    // "open" is the flat sheet, which would push the camera far away from the folded box.
+    for (const progress of result.parts?.length ? [0, 1] : [1]) {
         for (const piece of buildAssembly(style, result, progress, thickness)) {
             const local = foldedBounds(piece.result.panels, piece.fold, piece.orientation).translate(new ThreeVector3(...piece.position));
             box.union(local);

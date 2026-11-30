@@ -14,7 +14,7 @@ export type SurfaceCanvases = { outside: HTMLCanvasElement | null; inside: HTMLC
 export type SheetTextures = { surfaces: Record<string, SurfaceCanvases>; version: number };
 
 /** Redraws the texture canvases a moment after the design stops changing. */
-const DEBOUNCE_MS = 250;
+const DEBOUNCE_MS = 80;
 
 export function useSheetTextures(surfaces: SheetSurface[], faceColors: Record<string, string>, material: string): SheetTextures {
     // Canvases are kept per surface key so the 3D textures can stay bound to them.

@@ -1,11 +1,11 @@
-import { fromMm, generateDieline, isStyleSupported, round, toMm } from '@/lib/dieline';
+import { fromMm, generateDieline, isStyleSupported, LIMITS, round, toMm } from '@/lib/dieline';
 import { parseUploadedDielineFile, scaleUploadedDieline } from '@/lib/dieline/upload';
-import { MATERIAL_COLORS, materialOptions, useMaterialsVersion } from '@/lib/three/materials';
 import { cn } from '@/lib/utils';
 import { useEditorStore } from '@/store/useEditorStore';
 import type { BoxParams, DielineResult } from '@/types/design';
-import { Clock3, Palette, Scissors, Upload } from 'lucide-react';
+import { Clock3, Scissors, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import MaterialPicker from './MaterialPicker';
 import type { ProductItem } from './types';
 
 type Props = {
@@ -18,19 +18,21 @@ type Props = {
 type DimKey = 'length' | 'width' | 'depth' | 'thickness';
 
 type RigidKey = 'boardThickness' | 'turnIn' | 'lidDepth' | 'lidClearance';
-const RIGID_FIELDS: { key: RigidKey; label: string; fallback: (p: BoxParams) => number }[] = [
-    { key: 'boardThickness', label: 'Chipboard', fallback: (p) => p.thickness },
-    { key: 'turnIn', label: 'Turn-in', fallback: () => 18 },
-    { key: 'lidDepth', label: 'Lid depth', fallback: (p) => Math.round(p.depth / 2) },
-    { key: 'lidClearance', label: 'Clearance', fallback: () => 1.5 },
+const RIGID_FIELDS: { key: RigidKey; label: string; minMm: number; stepMm: number; stepIn: number; fallback: (p: BoxParams) => number }[] = [
+    { key: 'boardThickness', label: 'Chipboard', minMm: LIMITS.thickness.min, stepMm: 0.1, stepIn: 0.01, fallback: (p) => p.thickness },
+    { key: 'turnIn', label: 'Turn-in', minMm: 5, stepMm: 1, stepIn: 0.1, fallback: () => 18 },
+    { key: 'lidDepth', label: 'Lid depth', minMm: 5, stepMm: 1, stepIn: 0.1, fallback: (p) => Math.round(p.depth / 2) },
+    { key: 'lidClearance', label: 'Clearance', minMm: 0, stepMm: 0.1, stepIn: 0.01, fallback: () => 1.5 },
 ];
 
-const FIELDS: { key: DimKey; label: string; short: string }[] = [
-    { key: 'length', label: 'Length', short: 'L' },
-    { key: 'width', label: 'Width', short: 'W' },
-    { key: 'depth', label: 'Depth', short: 'D' },
-    { key: 'thickness', label: 'Board', short: 'T' },
+const FIELDS: { key: DimKey; label: string; short: string; minMm: number; stepMm: number; stepIn: number }[] = [
+    { key: 'length', label: 'Length', short: 'L', minMm: LIMITS.dimension.min, stepMm: 1, stepIn: 0.1 },
+    { key: 'width', label: 'Width', short: 'W', minMm: LIMITS.dimension.min, stepMm: 1, stepIn: 0.1 },
+    { key: 'depth', label: 'Depth', short: 'D', minMm: LIMITS.dimension.min, stepMm: 1, stepIn: 0.1 },
+    { key: 'thickness', label: 'Thickness', short: 'T', minMm: LIMITS.thickness.min, stepMm: 0.1, stepIn: 0.01 },
 ];
+
+const minForUnit = (minMm: number, unit: 'mm' | 'in') => (minMm <= 0 ? 0 : round(fromMm(minMm, unit), unit === 'in' ? 3 : 1));
 
 function SectionTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
     return (
@@ -47,12 +49,16 @@ function DimensionInput({
     short,
     value,
     unit,
+    min = 0,
+    step = 'any',
     onCommit,
 }: {
     label: string;
     short?: string;
     value: number;
     unit: string;
+    min?: number;
+    step?: number | 'any';
     onCommit: (v: number) => void;
 }) {
     const [text, setText] = useState(String(value));
@@ -60,7 +66,11 @@ function DimensionInput({
 
     const commit = () => {
         const n = Number(text);
-        if (Number.isFinite(n) && n !== value) onCommit(n);
+        if (!Number.isFinite(n) || n < 0 || (min > 0 && n <= 0)) {
+            setText(String(value));
+            return;
+        }
+        if (n !== value) onCommit(n);
         else setText(String(value));
     };
 
@@ -72,11 +82,15 @@ function DimensionInput({
                 <input
                     type="number"
                     inputMode="decimal"
-                    step="any"
+                    min={min}
+                    step={step}
                     value={text}
                     onChange={(e) => setText(e.target.value)}
                     onBlur={commit}
-                    onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                    onKeyDown={(e) => {
+                        if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+                        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                    }}
                     className="w-full min-w-0 bg-transparent py-2 text-sm font-semibold text-slate-900 tabular-nums outline-none"
                 />
                 <span className="text-[11px] text-slate-400">{unit}</span>
@@ -202,16 +216,11 @@ function UploadedSize() {
     );
 }
 
-export default function BoxSettings({ products, params, errors, onPickProduct }: Props) {
-    const updateParams = useEditorStore((s) => s.updateParams);
+export default function BoxSettings({ products, params, onPickProduct }: Omit<Props, 'errors'>) {
     const source = useEditorStore((s) => s.design.source);
     const setSource = useEditorStore((s) => s.setSource);
     const lineTaggingMode = useEditorStore((s) => s.lineTaggingMode);
     const setLineTaggingMode = useEditorStore((s) => s.setLineTaggingMode);
-    const material = useEditorStore((s) => s.design.material);
-    // Admin materials (Filament → Library) replace the built-in list once they have loaded.
-    useMaterialsVersion();
-    const setMaterial = useEditorStore((s) => s.setMaterial);
     const dielineInputRef = useRef<HTMLInputElement>(null);
     const [dielineError, setDielineError] = useState<string | null>(null);
 
@@ -242,18 +251,6 @@ export default function BoxSettings({ products, params, errors, onPickProduct }:
         }
         return map;
     }, [products]);
-
-    const switchUnit = (unit: 'mm' | 'in') => {
-        if (!params || params.unit === unit) return;
-        const convert = (v: number) => round(fromMm(toMm(v, params.unit), unit), unit === 'in' ? 3 : 1);
-        updateParams({
-            unit,
-            length: convert(params.length),
-            width: convert(params.width),
-            depth: convert(params.depth),
-            thickness: convert(params.thickness),
-        });
-    };
 
     return (
         <div className="flex flex-col gap-7">
@@ -351,8 +348,30 @@ export default function BoxSettings({ products, params, errors, onPickProduct }:
                     </div>
                 )}
             </section>
+        </div>
+    );
+}
 
-            {params && (
+/** Inside dimensions, units, board thickness and board material controls (Basics sidebar tab). */
+export function BoxBasics({ params, errors }: Pick<Props, 'params' | 'errors'>) {
+    const updateParams = useEditorStore((s) => s.updateParams);
+    const source = useEditorStore((s) => s.design.source);
+
+    const switchUnit = (unit: 'mm' | 'in') => {
+        if (!params || params.unit === unit) return;
+        const convert = (v: number) => round(fromMm(toMm(v, params.unit), unit), unit === 'in' ? 3 : 1);
+        updateParams({
+            unit,
+            length: convert(params.length),
+            width: convert(params.width),
+            depth: convert(params.depth),
+            thickness: convert(params.thickness),
+        });
+    };
+
+    return (
+        <div className="flex flex-col gap-7">
+            {params ? (
                 <section>
                     <SectionTitle
                         aside={
@@ -383,6 +402,8 @@ export default function BoxSettings({ products, params, errors, onPickProduct }:
                                 short={f.short}
                                 value={params[f.key]}
                                 unit={params.unit}
+                                min={minForUnit(f.minMm, params.unit)}
+                                step={params.unit === 'in' ? f.stepIn : f.stepMm}
                                 onCommit={(v) => updateParams({ [f.key]: v })}
                             />
                         ))}
@@ -397,6 +418,8 @@ export default function BoxSettings({ products, params, errors, onPickProduct }:
                                         label={f.label}
                                         value={Number(params.rigid?.[f.key] ?? f.fallback(params))}
                                         unit={params.unit}
+                                        min={minForUnit(f.minMm, params.unit)}
+                                        step={params.unit === 'in' ? f.stepIn : f.stepMm}
                                         onCommit={(v) =>
                                             updateParams({
                                                 rigid: { boardThickness: params.thickness, turnIn: 18, ...params.rigid, [f.key]: v },
@@ -415,61 +438,16 @@ export default function BoxSettings({ products, params, errors, onPickProduct }:
                         </ul>
                     )}
                 </section>
+            ) : (
+                source.kind === 'uploaded-dieline' && (
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-600">
+                        Custom uploaded dieline active. Scale its size in the <span className="font-semibold text-slate-800">Box</span> tab, or choose
+                        its board material below.
+                    </div>
+                )
             )}
 
-            <section>
-                <SectionTitle>Board material</SectionTitle>
-                <div className="grid grid-cols-4 gap-2">
-                    {materialOptions(params?.construction).map((m) => {
-                        const active = material === m.value;
-                        return (
-                            <button
-                                key={m.value}
-                                type="button"
-                                onClick={() => setMaterial(m.value)}
-                                className="group flex flex-col items-center gap-1.5"
-                            >
-                                <span
-                                    className={cn(
-                                        'size-11 rounded-full border shadow-inner transition',
-                                        active ? 'ring-2 ring-violet-500 ring-offset-2' : 'border-slate-200 group-hover:scale-105',
-                                        m.value === 'transparent' &&
-                                            'bg-[repeating-conic-gradient(#e2e8f0_0%_25%,#fff_0%_50%)] bg-[length:10px_10px]',
-                                    )}
-                                    style={m.value === 'transparent' ? undefined : { backgroundColor: MATERIAL_COLORS[m.value].outside }}
-                                />
-                                <span className={cn('text-[11px]', active ? 'font-semibold text-slate-900' : 'text-slate-500')}>{m.label}</span>
-                            </button>
-                        );
-                    })}
-                    {/* Any other material value is a custom board colour (#rrggbb). */}
-                    <label className="group flex cursor-pointer flex-col items-center gap-1.5">
-                        <span
-                            className={cn(
-                                'relative flex size-11 items-center justify-center rounded-full border transition',
-                                material.startsWith('#') ? 'ring-2 ring-violet-500 ring-offset-2' : 'border-slate-200 group-hover:scale-105',
-                            )}
-                            style={{
-                                background: material.startsWith('#')
-                                    ? material
-                                    : 'conic-gradient(#f43f5e, #f59e0b, #10b981, #3b82f6, #8b5cf6, #f43f5e)',
-                            }}
-                        >
-                            {!material.startsWith('#') && <Palette className="size-4 text-white drop-shadow" />}
-                            <input
-                                type="color"
-                                aria-label="Custom board colour"
-                                value={material.startsWith('#') ? material : '#e5e7eb'}
-                                onChange={(e) => setMaterial(e.target.value)}
-                                className="absolute inset-0 cursor-pointer opacity-0"
-                            />
-                        </span>
-                        <span className={cn('text-[11px]', material.startsWith('#') ? 'font-semibold text-slate-900' : 'text-slate-500')}>
-                            Custom
-                        </span>
-                    </label>
-                </div>
-            </section>
+            <MaterialPicker params={params} />
         </div>
     );
 }

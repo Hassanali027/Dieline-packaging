@@ -1,0 +1,262 @@
+import { bounds, fromMm, mirrorPolygonX, round } from '@/lib/dieline';
+import type { BoxSide } from '@/store/useEditorStore';
+import type { DielineResult, Panel, Pt } from '@/types/design';
+import { FabricText, Line, Path, type FabricObject } from 'fabric';
+
+export type DimensionSpec = {
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    valueMm: number;
+    orientation: 'horizontal' | 'vertical';
+    color: string;
+    labelColor?: string;
+    /** 'inside' splits the shaft with horizontal text; 'outside' draws a continuous line with text beside it. */
+    placement: 'inside' | 'outside';
+    /** Witness lines extending from the dieline edge to an overall dimension arrow. */
+    witness?: [number, number, number, number][];
+};
+
+const AUXILIARY_PANEL_RE = /(turnin|dust|ear|glue|tuck|flap|corner|notch|wing|lip|chamfer|inner)/i;
+const BASIC_DIM_COLOR = '#0284c7';
+const OVERALL_LINE_COLOR = '#737373';
+const OVERALL_TEXT_COLOR = '#0f172a';
+
+export function formatDimension(valueMm: number, unit: 'mm' | 'in'): string {
+    if (unit === 'in') {
+        return `${round(fromMm(valueMm, 'in'), 3)} in`;
+    }
+    return `${round(valueMm, 1)} mm`;
+}
+
+type PanelBox = { panel: Panel; minX: number; maxX: number; minY: number; maxY: number; width: number; height: number; area: number };
+
+function measurePanels(panels: Panel[], side: BoxSide, sheetWidth: number): PanelBox[] {
+    return panels
+        .map((panel) => {
+            const poly: Pt[] = side === 'inside' ? mirrorPolygonX(panel.polygon, sheetWidth) : panel.polygon;
+            const b = bounds([poly]);
+            return {
+                panel,
+                minX: b.minX,
+                maxX: b.maxX,
+                minY: b.minY,
+                maxY: b.maxY,
+                width: b.width,
+                height: b.height,
+                area: b.width * b.height,
+            };
+        })
+        .filter((b) => b.width >= 10 && b.height >= 10);
+}
+
+/**
+ * Picks up to 3 representative inside-panel dimension arrows (matching the primary Length,
+ * Width and Depth spans without repeating duplicate panels or overlapping labels).
+ */
+export function pickBasicDimensions(result: DielineResult, side: BoxSide): DimensionSpec[] {
+    const measured = measurePanels(result.panels, side, result.overallSize.width);
+    if (!measured.length) return [];
+
+    const primary = measured.filter((m) => !AUXILIARY_PANEL_RE.test(m.panel.id));
+    const pool = (primary.length ? primary : measured).sort((a, b) => b.area - a.area);
+
+    const specs: DimensionSpec[] = [];
+    const seenHorizontal = new Set<number>();
+
+    const first = pool[0];
+    const hasVerticalOnSame = pool.length === 1;
+    specs.push({
+        x1: first.minX,
+        y1: first.minY + first.height * (hasVerticalOnSame ? 0.72 : 0.5),
+        x2: first.maxX,
+        y2: first.minY + first.height * (hasVerticalOnSame ? 0.72 : 0.5),
+        valueMm: first.width,
+        orientation: 'horizontal',
+        color: BASIC_DIM_COLOR,
+        placement: 'inside',
+    });
+    seenHorizontal.add(Math.round(first.width * 10));
+
+    const secondHoriz = pool.find((p) => p.panel.id !== first.panel.id && !seenHorizontal.has(Math.round(p.width * 10)));
+    if (secondHoriz) {
+        specs.push({
+            x1: secondHoriz.minX,
+            y1: secondHoriz.minY + secondHoriz.height * 0.5,
+            x2: secondHoriz.maxX,
+            y2: secondHoriz.minY + secondHoriz.height * 0.5,
+            valueMm: secondHoriz.width,
+            orientation: 'horizontal',
+            color: BASIC_DIM_COLOR,
+            placement: 'inside',
+        });
+        seenHorizontal.add(Math.round(secondHoriz.width * 10));
+    }
+
+    const usedHIds = new Set([first.panel.id, ...(secondHoriz ? [secondHoriz.panel.id] : [])]);
+    const vertPanel = pool.find((p) => !usedHIds.has(p.panel.id)) ?? first;
+    const xRatio = vertPanel.panel.id === first.panel.id ? 0.72 : 0.5;
+    specs.push({
+        x1: vertPanel.minX + vertPanel.width * xRatio,
+        y1: vertPanel.minY,
+        x2: vertPanel.minX + vertPanel.width * xRatio,
+        y2: vertPanel.maxY,
+        valueMm: vertPanel.height,
+        orientation: 'vertical',
+        color: BASIC_DIM_COLOR,
+        placement: 'inside',
+    });
+
+    return specs;
+}
+
+export function buildOverallDimensionSpecs(result: DielineResult): DimensionSpec[] {
+    const { width: W, height: H } = result.overallSize;
+    if (W <= 0 || H <= 0) return [];
+    const offset = Math.max(12, Math.max(W, H) * 0.032);
+    return [
+        {
+            x1: 0,
+            y1: H + offset,
+            x2: W,
+            y2: H + offset,
+            valueMm: W,
+            orientation: 'horizontal',
+            color: OVERALL_LINE_COLOR,
+            labelColor: OVERALL_TEXT_COLOR,
+            placement: 'outside',
+            witness: [
+                [0, H + 2, 0, H + offset + 5],
+                [W, H + 2, W, H + offset + 5],
+            ],
+        },
+        {
+            x1: W + offset,
+            y1: 0,
+            x2: W + offset,
+            y2: H,
+            valueMm: H,
+            orientation: 'vertical',
+            color: OVERALL_LINE_COLOR,
+            labelColor: OVERALL_TEXT_COLOR,
+            placement: 'outside',
+            witness: [
+                [W + 2, 0, W + offset + 5, 0],
+                [W + 2, H, W + offset + 5, H],
+            ],
+        },
+    ];
+}
+
+const LOCKED_ANNOTATION = {
+    selectable: false,
+    hasControls: false,
+    lockMovementX: true,
+    lockMovementY: true,
+    objectCaching: false,
+    strokeUniform: true,
+    excludeFromExport: true,
+    evented: false,
+} as const;
+
+export function createDimensionFabricObjects(
+    specs: DimensionSpec[],
+    unit: 'mm' | 'in',
+    sheetSize: { width: number; height: number },
+): FabricObject[] {
+    const out: FabricObject[] = [];
+    // Proportional to sheet span so labels stay ~14-16px tall on screen when fitted.
+    const baseFont = Math.max(6.5, Math.max(sheetSize.width, sheetSize.height) * 0.03);
+
+    for (const s of specs) {
+        const span = s.orientation === 'horizontal' ? Math.abs(s.x2 - s.x1) : Math.abs(s.y2 - s.y1);
+        if (span < 6) continue;
+
+        const fontSize = Math.max(4, Math.min(baseFont, span * 0.25));
+        const isOutside = s.placement === 'outside';
+        const outsideGap = fontSize * 1.15;
+        const label = new FabricText(formatDimension(s.valueMm, unit), {
+            ...LOCKED_ANNOTATION,
+            fontSize,
+            fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+            fontWeight: '500',
+            fill: s.labelColor ?? s.color,
+            originX: 'center',
+            originY: 'center',
+            left: (s.x1 + s.x2) / 2 + (isOutside && s.orientation === 'vertical' ? outsideGap : 0),
+            top: (s.y1 + s.y2) / 2 + (isOutside && s.orientation === 'horizontal' ? outsideGap : 0),
+            angle: isOutside && s.orientation === 'vertical' ? -90 : 0,
+        });
+
+        const arrowLen = Math.max(3.5, Math.min(span * 0.14, baseFont * 0.52));
+        const arrowHalfW = arrowLen * 0.42;
+
+        if (s.witness) {
+            for (const w of s.witness) {
+                out.push(new Line(w, { ...LOCKED_ANNOTATION, stroke: s.color, strokeWidth: 1.1 }));
+            }
+        }
+
+        if (s.orientation === 'horizontal') {
+            const left = Math.min(s.x1, s.x2);
+            const right = Math.max(s.x1, s.x2);
+            const y = s.y1;
+            const mid = (left + right) / 2;
+            const labelExtent = Math.max(10, (label.width || fontSize * 4) + fontSize * 0.5);
+            const gapHalf = labelExtent / 2;
+
+            if (!isOutside && span > labelExtent + arrowLen * 2 + 2) {
+                out.push(new Line([left, y, mid - gapHalf, y], { ...LOCKED_ANNOTATION, stroke: s.color, strokeWidth: 1.5 }));
+                out.push(new Line([mid + gapHalf, y, right, y], { ...LOCKED_ANNOTATION, stroke: s.color, strokeWidth: 1.5 }));
+            } else {
+                out.push(new Line([left, y, right, y], { ...LOCKED_ANNOTATION, stroke: s.color, strokeWidth: isOutside ? 1.25 : 1.5 }));
+            }
+
+            out.push(
+                new Path(`M ${left} ${y} L ${left + arrowLen} ${y - arrowHalfW} L ${left + arrowLen} ${y + arrowHalfW} Z`, {
+                    ...LOCKED_ANNOTATION,
+                    fill: s.color,
+                }),
+            );
+            out.push(
+                new Path(`M ${right} ${y} L ${right - arrowLen} ${y - arrowHalfW} L ${right - arrowLen} ${y + arrowHalfW} Z`, {
+                    ...LOCKED_ANNOTATION,
+                    fill: s.color,
+                }),
+            );
+        } else {
+            const top = Math.min(s.y1, s.y2);
+            const bottom = Math.max(s.y1, s.y2);
+            const x = s.x1;
+            const mid = (top + bottom) / 2;
+            // Inside vertical labels sit horizontally (angle 0), so break the line by label height.
+            const labelExtent = Math.max(8, (label.height || fontSize) + fontSize * 0.55);
+            const gapHalf = labelExtent / 2;
+
+            if (!isOutside && span > labelExtent + arrowLen * 2 + 2) {
+                out.push(new Line([x, top, x, mid - gapHalf], { ...LOCKED_ANNOTATION, stroke: s.color, strokeWidth: 1.5 }));
+                out.push(new Line([x, mid + gapHalf, x, bottom], { ...LOCKED_ANNOTATION, stroke: s.color, strokeWidth: 1.5 }));
+            } else {
+                out.push(new Line([x, top, x, bottom], { ...LOCKED_ANNOTATION, stroke: s.color, strokeWidth: isOutside ? 1.25 : 1.5 }));
+            }
+
+            out.push(
+                new Path(`M ${x} ${top} L ${x - arrowHalfW} ${top + arrowLen} L ${x + arrowHalfW} ${top + arrowLen} Z`, {
+                    ...LOCKED_ANNOTATION,
+                    fill: s.color,
+                }),
+            );
+            out.push(
+                new Path(`M ${x} ${bottom} L ${x - arrowHalfW} ${bottom - arrowLen} L ${x + arrowHalfW} ${bottom - arrowLen} Z`, {
+                    ...LOCKED_ANNOTATION,
+                    fill: s.color,
+                }),
+            );
+        }
+
+        out.push(label);
+    }
+
+    return out;
+}

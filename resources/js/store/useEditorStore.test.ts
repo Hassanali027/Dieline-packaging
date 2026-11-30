@@ -106,4 +106,11 @@ describe('editor store objects', () => {
         expect((original.props.children as CanvasObject[])[0].id).toBe('y');
         expect(copy.id).not.toBe('x');
     });
+
+    it('sets and clears faceColors (transparent) per panel', () => {
+        store().setFaceColor('base', '#63639d');
+        expect(store().design.faceColors.base).toBe('#63639d');
+        store().setFaceColor('base', null);
+        expect(store().design.faceColors.base).toBeUndefined();
+    });
 });

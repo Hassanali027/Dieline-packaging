@@ -1,0 +1,174 @@
+import { cn } from '@/lib/utils';
+import { useEditorStore } from '@/store/useEditorStore';
+import { Hand, Minus, MousePointer2, Plus, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import type { CanvasController } from './DielineCanvas';
+
+function BarButton({ label, active, onClick, children }: { label: string; active?: boolean; onClick: () => void; children: ReactNode }) {
+    return (
+        <button
+            type="button"
+            title={label}
+            aria-label={label}
+            aria-pressed={active}
+            onClick={onClick}
+            className={cn(
+                'flex size-9 items-center justify-center rounded-xl text-slate-700 transition hover:bg-slate-100 hover:text-slate-950',
+                active && 'bg-slate-100 text-slate-950',
+            )}
+        >
+            {children}
+        </button>
+    );
+}
+
+function SettingSwitch({ label, checked, onToggle }: { label: string; checked: boolean; onToggle: () => void }) {
+    return (
+        <button
+            type="button"
+            role="switch"
+            aria-checked={checked}
+            onClick={onToggle}
+            className="flex w-full items-center gap-3 rounded-xl px-1.5 py-2 text-left text-[13px] font-medium text-slate-700 transition hover:bg-slate-50"
+        >
+            <span
+                className={cn(
+                    'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors',
+                    checked ? 'bg-blue-600' : 'bg-slate-200',
+                )}
+            >
+                <span
+                    className={cn(
+                        'inline-block size-4 rounded-full bg-white shadow-sm transition-transform',
+                        checked ? 'translate-x-[18px]' : 'translate-x-0.5',
+                    )}
+                />
+            </span>
+            <span>{label}</span>
+        </button>
+    );
+}
+
+/**
+ * Centered floating bar beneath the dieline: select/pan tool, zoom +/-, and display settings.
+ */
+export default function DielineBar({ controller }: { controller: RefObject<CanvasController | null> }) {
+    const canvasTool = useEditorStore((s) => s.canvasTool);
+    const setCanvasTool = useEditorStore((s) => s.setCanvasTool);
+    const showOverallDimensions = useEditorStore((s) => s.showOverallDimensions);
+    const toggleOverallDimensions = useEditorStore((s) => s.toggleOverallDimensions);
+    const showBasicDimensions = useEditorStore((s) => s.showBasicDimensions);
+    const toggleBasicDimensions = useEditorStore((s) => s.toggleBasicDimensions);
+    const showBleedLine = useEditorStore((s) => s.showBleedLine);
+    const toggleBleedLine = useEditorStore((s) => s.toggleBleedLine);
+    const showAnnotationInfo = useEditorStore((s) => s.showAnnotationInfo);
+    const toggleAnnotationInfo = useEditorStore((s) => s.toggleAnnotationInfo);
+
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const settingsWrapRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!settingsOpen) return;
+        const onPointerDown = (e: PointerEvent) => {
+            if (!settingsWrapRef.current?.contains(e.target as Node)) setSettingsOpen(false);
+        };
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setSettingsOpen(false);
+        };
+        window.addEventListener('pointerdown', onPointerDown, true);
+        window.addEventListener('keydown', onKeyDown);
+        return () => {
+            window.removeEventListener('pointerdown', onPointerDown, true);
+            window.removeEventListener('keydown', onKeyDown);
+        };
+    }, [settingsOpen]);
+
+    return (
+        <div
+            ref={settingsWrapRef}
+            className="pointer-events-auto relative flex items-center gap-0.5 rounded-2xl border border-slate-200/80 bg-white px-2 py-1.5 shadow-xl shadow-slate-900/10"
+        >
+            <BarButton label="Select (V)" active={canvasTool === 'select'} onClick={() => setCanvasTool('select')}>
+                <MousePointer2 className="size-[18px]" strokeWidth={1.9} />
+            </BarButton>
+            <BarButton label="Pan (H)" active={canvasTool === 'pan'} onClick={() => setCanvasTool('pan')}>
+                <Hand className="size-[18px]" strokeWidth={1.9} />
+            </BarButton>
+
+            <div className="mx-1.5 h-5 w-px bg-slate-200" />
+
+            <BarButton label="Zoom in" onClick={() => controller.current?.zoomIn()}>
+                <Plus className="size-[18px]" strokeWidth={2} />
+            </BarButton>
+            <BarButton label="Zoom out" onClick={() => controller.current?.zoomOut()}>
+                <Minus className="size-[18px]" strokeWidth={2} />
+            </BarButton>
+
+            <div className="mx-1.5 h-5 w-px bg-slate-200" />
+
+            <button
+                type="button"
+                title="Display settings"
+                aria-label="Display settings"
+                aria-expanded={settingsOpen}
+                onClick={() => setSettingsOpen((v) => !v)}
+                className={cn(
+                    'flex size-9 items-center justify-center rounded-xl text-slate-700 transition hover:bg-slate-100 hover:text-slate-950',
+                    settingsOpen && 'bg-slate-100 text-slate-950',
+                )}
+            >
+                <SlidersHorizontal className="size-[18px]" strokeWidth={1.9} />
+            </button>
+
+            {settingsOpen && (
+                <div
+                    role="dialog"
+                    aria-label="Dieline display settings"
+                    className="absolute right-0 bottom-full z-30 mb-3 w-64 rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-2xl shadow-slate-900/15"
+                >
+                    <SettingSwitch label="Show overall dimensions" checked={showOverallDimensions} onToggle={toggleOverallDimensions} />
+                    <SettingSwitch label="Show basic dimensions" checked={showBasicDimensions} onToggle={toggleBasicDimensions} />
+                    <SettingSwitch label="Show bleed line" checked={showBleedLine} onToggle={toggleBleedLine} />
+                    <SettingSwitch label="Show annotation information" checked={showAnnotationInfo} onToggle={toggleAnnotationInfo} />
+                </div>
+            )}
+        </div>
+    );
+}
+
+/** Top-left line-type legend shown when "Show annotation information" is enabled. */
+export function AnnotationLegend() {
+    const showAnnotationInfo = useEditorStore((s) => s.showAnnotationInfo);
+    const showBleedLine = useEditorStore((s) => s.showBleedLine);
+    const showCutCrease = useEditorStore((s) => s.showCutCrease);
+    const showSafeLine = useEditorStore((s) => s.showSafeLine);
+
+    if (!showAnnotationInfo) return null;
+
+    const rows = [
+        ...(showBleedLine ? [{ label: 'Bleed', color: '#be123c', dashed: false }] : []),
+        ...(showCutCrease
+            ? [
+                  { label: 'Cut', color: '#1e3a8a', dashed: false },
+                  { label: 'Crease', color: '#ef4444', dashed: true },
+              ]
+            : []),
+        ...(showSafeLine ? [{ label: 'Safe', color: '#22c55e', dashed: true }] : []),
+    ];
+
+    if (!rows.length) return null;
+
+    return (
+        <div className="pointer-events-none flex flex-col gap-1.5 rounded-xl bg-white/75 px-3 py-2 text-xs font-medium text-slate-600 shadow-xs backdrop-blur-xs">
+            {rows.map((row) => (
+                <div key={row.label} className="flex items-center gap-2.5">
+                    <span
+                        className="inline-block w-6 border-t-2"
+                        style={{ borderColor: row.color, borderTopStyle: row.dashed ? 'dashed' : 'solid' }}
+                    />
+                    <span>{row.label}</span>
+                </div>
+            ))}
+        </div>
+    );
+}

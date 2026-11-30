@@ -22,13 +22,13 @@ class LibraryTest extends TestCase
 
         $response->assertJsonCount(9, 'data.icons')
             ->assertJsonCount(5, 'data.patterns')
-            ->assertJsonCount(6, 'data.materials')
+            ->assertJsonCount(22, 'data.materials')
             ->assertJsonMissing(['name' => 'Truck'])
             ->assertJsonStructure([
                 'data' => [
                     'icons' => [['id', 'name', 'category', 'svg', 'src']],
                     'patterns' => [['id', 'name', 'category', 'svg', 'src']],
-                    'materials' => [['id', 'slug', 'name', 'category', 'outside', 'inside', 'roughness', 'bumpScale', 'constructions', 'image_url']],
+                    'materials' => [['id', 'slug', 'name', 'category', 'group', 'thicknessMm', 'customizable', 'sortOrder', 'outside', 'inside', 'roughness', 'bumpScale', 'constructions', 'image_url']],
                 ],
             ]);
 

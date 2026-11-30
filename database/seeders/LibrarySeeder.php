@@ -17,6 +17,9 @@ class LibrarySeeder extends Seeder
 
     public function run(): void
     {
+        // Replace legacy ungrouped 'white'/'kraft' placeholders when seeding the full catalog.
+        Material::whereIn('slug', ['white', 'kraft'])->delete();
+
         foreach ($this->materials() as $slug => [$name, $category, $properties]) {
             Material::updateOrCreate(['slug' => $slug], ['name' => $name, 'category' => $category, 'properties' => $properties, 'active' => true]);
         }
@@ -36,21 +39,46 @@ class LibrarySeeder extends Seeder
     }
 
     /**
-     * The editor's built-in materials (resources/js/lib/three/materials.ts), so admin and editor start in sync.
+     * Starter board and wrap-paper materials grouped for the editor's cascading selector.
      *
      * @return array<string, array{0: string, 1: string, 2: array<string, mixed>}>
      */
     private function materials(): array
     {
-        $boards = ['folding', 'corrugated'];
+        $all = ['folding', 'corrugated', 'rigid'];
 
         return [
-            'white' => ['White', 'board', ['outside' => '#f8fafc', 'inside' => '#eef1f4', 'roughness' => 0.78, 'bumpScale' => 0, 'constructions' => [...$boards, 'rigid']]],
-            'kraft' => ['Kraft', 'board', ['outside' => '#c8a27a', 'inside' => '#b98f63', 'roughness' => 0.92, 'bumpScale' => 0.14, 'constructions' => [...$boards, 'rigid']]],
-            'transparent' => ['Transparent', 'board', ['outside' => '#e6f0f7', 'inside' => '#e6f0f7', 'roughness' => 0.15, 'bumpScale' => 0, 'constructions' => ['folding']]],
-            'wrap-paper' => ['Wrap Paper', 'wrap', ['outside' => '#f4f1ea', 'inside' => '#e9e4d8', 'roughness' => 0.68, 'bumpScale' => 0.08, 'constructions' => ['rigid']]],
-            'linen' => ['Linen', 'wrap', ['outside' => '#ede7dc', 'inside' => '#e2dacb', 'roughness' => 0.88, 'bumpScale' => 0.35, 'constructions' => ['rigid']]],
-            'leatherette' => ['Leatherette', 'wrap', ['outside' => '#2b2d34', 'inside' => '#3a3d45', 'roughness' => 0.56, 'bumpScale' => 0.45, 'constructions' => ['rigid']]],
+            // White Paperboard
+            'white-210g' => ['210g white paperboard(0.27mm)', 'board', ['group' => 'White Paperboard', 'thicknessMm' => 0.27, 'sortOrder' => 10, 'outside' => '#f8fafc', 'inside' => '#eef1f4', 'roughness' => 0.72, 'bumpScale' => 0, 'constructions' => $all]],
+            'white-250g' => ['250g white paperboard(0.35mm)', 'board', ['group' => 'White Paperboard', 'thicknessMm' => 0.35, 'sortOrder' => 20, 'outside' => '#f8fafc', 'inside' => '#eef1f4', 'roughness' => 0.74, 'bumpScale' => 0, 'constructions' => $all]],
+            'white-300g' => ['300g white paperboard(0.42mm)', 'board', ['group' => 'White Paperboard', 'thicknessMm' => 0.42, 'sortOrder' => 30, 'outside' => '#f8fafc', 'inside' => '#eef1f4', 'roughness' => 0.76, 'bumpScale' => 0, 'constructions' => $all]],
+            'white-350g' => ['350g white paperboard(0.5mm)', 'board', ['group' => 'White Paperboard', 'thicknessMm' => 0.5, 'sortOrder' => 40, 'outside' => '#f8fafc', 'inside' => '#eef1f4', 'roughness' => 0.78, 'bumpScale' => 0, 'constructions' => $all]],
+            'white-400g' => ['400g white paperboard(0.55mm)', 'board', ['group' => 'White Paperboard', 'thicknessMm' => 0.55, 'sortOrder' => 50, 'outside' => '#f8fafc', 'inside' => '#eef1f4', 'roughness' => 0.8, 'bumpScale' => 0, 'constructions' => $all]],
+
+            // Kraft Paperboard
+            'kraft-120g' => ['120g kraft paperboard(0.14mm)', 'board', ['group' => 'Kraft Paperboard', 'thicknessMm' => 0.14, 'sortOrder' => 60, 'outside' => '#c8a27a', 'inside' => '#b98f63', 'roughness' => 0.9, 'bumpScale' => 0.12, 'constructions' => $all]],
+            'kraft-190g' => ['190g kraft paperboard(0.26mm)', 'board', ['group' => 'Kraft Paperboard', 'thicknessMm' => 0.26, 'sortOrder' => 70, 'outside' => '#c8a27a', 'inside' => '#b98f63', 'roughness' => 0.91, 'bumpScale' => 0.14, 'constructions' => $all]],
+            'kraft-250g' => ['250g kraft paperboard(0.33mm)', 'board', ['group' => 'Kraft Paperboard', 'thicknessMm' => 0.33, 'sortOrder' => 80, 'outside' => '#c8a27a', 'inside' => '#b98f63', 'roughness' => 0.92, 'bumpScale' => 0.14, 'constructions' => $all]],
+            'kraft-350g' => ['350g kraft paperboard(0.46mm)', 'board', ['group' => 'Kraft Paperboard', 'thicknessMm' => 0.46, 'sortOrder' => 90, 'outside' => '#c8a27a', 'inside' => '#b98f63', 'roughness' => 0.93, 'bumpScale' => 0.15, 'constructions' => $all]],
+            'kraft-custom' => ['Custom kraft paperboard', 'board', ['group' => 'Kraft Paperboard', 'customizable' => true, 'sortOrder' => 100, 'outside' => '#c8a27a', 'inside' => '#b98f63', 'roughness' => 0.92, 'bumpScale' => 0.14, 'constructions' => $all]],
+
+            // Art Paper
+            'art-200g' => ['200g art paper(0.2mm)', 'board', ['group' => 'Art Paper', 'thicknessMm' => 0.2, 'sortOrder' => 110, 'outside' => '#fcfcfd', 'inside' => '#f1f5f9', 'roughness' => 0.42, 'bumpScale' => 0, 'constructions' => $all]],
+            'art-350g' => ['350g art paper(0.32mm)', 'board', ['group' => 'Art Paper', 'thicknessMm' => 0.32, 'sortOrder' => 120, 'outside' => '#fcfcfd', 'inside' => '#f1f5f9', 'roughness' => 0.45, 'bumpScale' => 0, 'constructions' => $all]],
+            'art-custom' => ['Custom art paper', 'board', ['group' => 'Art Paper', 'customizable' => true, 'sortOrder' => 130, 'outside' => '#fcfcfd', 'inside' => '#f1f5f9', 'roughness' => 0.44, 'bumpScale' => 0, 'constructions' => $all]],
+
+            // Corrugated Board
+            'corrugated-n' => ['N-flute', 'board', ['group' => 'Corrugated Board', 'thicknessMm' => 0.8, 'sortOrder' => 140, 'outside' => '#c8a27a', 'inside' => '#b98f63', 'roughness' => 0.88, 'bumpScale' => 0.16, 'constructions' => $all]],
+            'corrugated-f' => ['F-flute', 'board', ['group' => 'Corrugated Board', 'thicknessMm' => 0.9, 'sortOrder' => 150, 'outside' => '#c8a27a', 'inside' => '#b98f63', 'roughness' => 0.88, 'bumpScale' => 0.16, 'constructions' => $all]],
+            'corrugated-e' => ['E-flute', 'board', ['group' => 'Corrugated Board', 'thicknessMm' => 1.5, 'sortOrder' => 160, 'outside' => '#c8a27a', 'inside' => '#b98f63', 'roughness' => 0.9, 'bumpScale' => 0.18, 'constructions' => $all]],
+            'corrugated-b' => ['B-flute', 'board', ['group' => 'Corrugated Board', 'thicknessMm' => 3.0, 'sortOrder' => 170, 'outside' => '#c8a27a', 'inside' => '#b98f63', 'roughness' => 0.92, 'bumpScale' => 0.2, 'constructions' => $all]],
+            'corrugated-custom' => ['Custom corrugated board', 'board', ['group' => 'Corrugated Board', 'customizable' => true, 'sortOrder' => 180, 'outside' => '#c8a27a', 'inside' => '#b98f63', 'roughness' => 0.9, 'bumpScale' => 0.18, 'constructions' => $all]],
+
+            // Specialty & Rigid wraps
+            'transparent' => ['Transparent', 'board', ['group' => 'Specialty', 'sortOrder' => 190, 'outside' => '#e6f0f7', 'inside' => '#e6f0f7', 'roughness' => 0.15, 'bumpScale' => 0, 'constructions' => ['folding']]],
+            'wrap-paper' => ['Wrap Paper', 'wrap', ['group' => 'Rigid & Wrap', 'sortOrder' => 200, 'outside' => '#f4f1ea', 'inside' => '#e9e4d8', 'roughness' => 0.68, 'bumpScale' => 0.08, 'constructions' => ['rigid']]],
+            'linen' => ['Linen', 'wrap', ['group' => 'Rigid & Wrap', 'sortOrder' => 210, 'outside' => '#ede7dc', 'inside' => '#e2dacb', 'roughness' => 0.88, 'bumpScale' => 0.35, 'constructions' => ['rigid']]],
+            'leatherette' => ['Leatherette', 'wrap', ['group' => 'Rigid & Wrap', 'sortOrder' => 220, 'outside' => '#2b2d34', 'inside' => '#3a3d45', 'roughness' => 0.56, 'bumpScale' => 0.45, 'constructions' => ['rigid']]],
         ];
     }
 

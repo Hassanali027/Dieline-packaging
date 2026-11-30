@@ -3,7 +3,7 @@ import fixture from '../../fixtures/mailer.json';
 import type { DielineResult, Panel } from '../../types/design';
 import { bounds, pt, rect } from '../dieline/geometry';
 import { autoBuildFoldTreeFromBase, findBasePanel, updatePanelFoldAngle } from './foldMapping';
-import { buildFoldTree, panelMatrices, toWorld } from './foldTree';
+import { buildFoldTree, panelFoldProgress, panelMatrices, toWorld, type FoldNode } from './foldTree';
 
 const result = fixture.result as DielineResult;
 const L = 220;
@@ -61,6 +61,27 @@ describe('fold tree', () => {
             expect(p.x).toBeCloseTo(-base.minX, 3);
             expect(p.y).toBeGreaterThan(-1e-6);
         }
+    });
+
+    it('folds walls before inner flaps and the lid during open/close animation', () => {
+        const byId = new Map<string, FoldNode>();
+        const walk = (n: FoldNode) => {
+            byId.set(n.panel.id, n);
+            n.children.forEach(walk);
+        };
+        buildFoldTree(result.panels).forEach(walk);
+
+        for (const node of byId.values()) {
+            expect(panelFoldProgress(node, 0)).toBe(0);
+            expect(panelFoldProgress(node, 1)).toBe(1);
+        }
+
+        // Mid-way: walls stand up before inner walls fold over and before the lid shuts.
+        expect(panelFoldProgress(byId.get('back')!, 0.45)).toBe(1);
+        expect(panelFoldProgress(byId.get('side-left-inner')!, 0.45)).toBeGreaterThan(0);
+        expect(panelFoldProgress(byId.get('side-left-inner')!, 0.45)).toBeLessThan(1);
+        expect(panelFoldProgress(byId.get('lid')!, 0.45)).toBe(0);
+        expect(panelFoldProgress(byId.get('lid-front')!, 0.6)).toBe(0);
     });
 
     it('auto-builds a fold tree from a chosen base panel for uploaded dielines', () => {

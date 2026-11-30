@@ -22,8 +22,72 @@ export type FoldNode = {
     axis: [number, number, number] | null;
     /** +1 or -1 so that a positive foldAngle always lifts the panel up (+Y). */
     sign: 1 | -1;
+    /** [start, end] window in global progress (0..1) over which this panel folds. */
+    stage: [number, number];
     children: FoldNode[];
 };
+
+const MAILER_STAGES: Record<string, [number, number]> = {
+    back: [0, 0.4],
+    front: [0, 0.4],
+    'side-left': [0, 0.4],
+    'side-right': [0, 0.4],
+    'ear-left': [0.2, 0.5],
+    'ear-right': [0.2, 0.5],
+    'front-inner': [0.36, 0.7],
+    'side-left-inner': [0.36, 0.7],
+    'side-right-inner': [0.36, 0.7],
+    'lid-dust-left': [0.46, 0.78],
+    'lid-dust-right': [0.46, 0.78],
+    lid: [0.56, 0.98],
+    'lid-front': [0.68, 1],
+};
+
+const TUCK_STAGES: Record<string, [number, number]> = {
+    'side-1': [0, 0.42],
+    front: [0, 0.42],
+    'side-2': [0, 0.42],
+    glue: [0, 0.42],
+    'bottom-dust-1': [0.34, 0.6],
+    'bottom-dust-2': [0.34, 0.6],
+    'bottom-lid': [0.48, 0.76],
+    'bottom-tuck': [0.58, 0.82],
+    'top-dust-1': [0.48, 0.74],
+    'top-dust-2': [0.48, 0.74],
+    'top-lid': [0.64, 0.98],
+    'top-tuck': [0.74, 1],
+};
+
+function makeStageResolver(panels: Panel[]) {
+    const ids = new Set(panels.map((p) => p.id));
+    const isMailer = ids.has('side-left-inner');
+    const isTuck = ids.has('top-lid');
+    const isBurger = ids.has('lid') && ids.has('lid-left');
+    const isTray = !ids.has('lid') && [...ids].some((id) => id.startsWith('corner-'));
+    const isSleeve = ids.has('bottom') && ids.has('top');
+
+    return (panel: Panel, depth: number): [number, number] => {
+        if (depth === 0) return [0, 1];
+        if (isMailer && MAILER_STAGES[panel.id]) return MAILER_STAGES[panel.id];
+        if (isTuck && TUCK_STAGES[panel.id]) return TUCK_STAGES[panel.id];
+        if (isBurger) {
+            if (panel.id === 'back' || panel.id === 'front') return [0, 0.42];
+            if (panel.id.startsWith('corner-')) return [0.16, 0.5];
+            if (panel.id === 'left' || panel.id === 'right') return [0.24, 0.58];
+            if (panel.id === 'lid-front' || panel.id === 'lid-left' || panel.id === 'lid-right') return [0.42, 0.76];
+            if (panel.id === 'lid') return [0.54, 1];
+        }
+        if (isTray) {
+            if (panel.id === 'back' || panel.id === 'front') return [0, 0.6];
+            if (panel.id.startsWith('corner-')) return [0.25, 0.85];
+            if (panel.id === 'left' || panel.id === 'right') return [0.4, 1];
+        }
+        if (isSleeve) return [0, 1];
+        if (depth === 1) return [0, 0.72];
+        if (depth === 2) return [0.22, 0.9];
+        return [0.38, 1];
+    };
+}
 
 export function toWorld(p: Pt): Vector3 {
     return new Vector3(-p.x, 0, p.y);
@@ -36,9 +100,10 @@ export function buildFoldTree(panels: Panel[]): FoldNode[] {
         byParent.set(key, [...(byParent.get(key) ?? []), panel]);
     }
 
+    const resolveStage = makeStageResolver(panels);
     const visited = new Set<string>();
 
-    const build = (panel: Panel, parentOrigin: Pt): FoldNode => {
+    const build = (panel: Panel, parentOrigin: Pt, depth: number): FoldNode => {
         visited.add(panel.id);
         let origin: Pt = parentOrigin;
         let axis: FoldNode['axis'] = null;
@@ -54,7 +119,7 @@ export function buildFoldTree(panels: Panel[]): FoldNode[] {
             axis = [u.x, u.y, u.z];
         }
 
-        const children = (byParent.get(panel.id) ?? []).filter((c) => !visited.has(c.id)).map((c) => build(c, origin));
+        const children = (byParent.get(panel.id) ?? []).filter((c) => !visited.has(c.id)).map((c) => build(c, origin, depth + 1));
 
         return {
             panel,
@@ -62,18 +127,29 @@ export function buildFoldTree(panels: Panel[]): FoldNode[] {
             offset: [-(origin.x - parentOrigin.x), 0, origin.y - parentOrigin.y],
             axis,
             sign,
+            stage: resolveStage(panel, depth),
             children,
         };
     };
 
-    return (byParent.get(undefined) ?? []).map((root) => build(root, { x: 0, y: 0 }));
+    return (byParent.get(undefined) ?? []).map((root) => build(root, { x: 0, y: 0 }, 0));
+}
+
+/** Smoothly maps global fold progress (0..1) into a single panel's stage window. */
+export function panelFoldProgress(node: FoldNode, progress: number): number {
+    const p = Math.max(0, Math.min(1, progress));
+    const [start, end] = node.stage;
+    if (p <= start) return 0;
+    if (p >= end || end <= start) return 1;
+    const t = (p - start) / (end - start);
+    return t * t * (3 - 2 * t);
 }
 
 /** Rotation of one node for a given fold progress (0 = flat, 1 = fully folded). */
 export function nodeQuaternion(node: FoldNode, progress: number): Quaternion {
     const q = new Quaternion();
     if (!node.axis) return q;
-    const angle = ((node.panel.foldAngle * Math.PI) / 180) * Math.max(0, Math.min(1, progress)) * node.sign;
+    const angle = ((node.panel.foldAngle * Math.PI) / 180) * panelFoldProgress(node, progress) * node.sign;
     return q.setFromAxisAngle(new Vector3(...node.axis), angle);
 }
 

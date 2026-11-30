@@ -30,6 +30,23 @@ export const LID_LIFT_EXTRA = 40;
 export const BOOK_OPEN_DEG = 115;
 export const MAGNETIC_OPEN_DEG = 105;
 
+const partCache = new WeakMap<DielineResult, Map<string, DielineResult>>();
+
+/** Caches part extraction per DielineResult so 60fps open/close animation never re-runs Clipper. */
+function cachedPart(result: DielineResult, part: string): DielineResult {
+    let byPart = partCache.get(result);
+    if (!byPart) {
+        byPart = new Map();
+        partCache.set(result, byPart);
+    }
+    let extracted = byPart.get(part);
+    if (!extracted) {
+        extracted = extractPart(result, part);
+        byPart.set(part, extracted);
+    }
+    return extracted;
+}
+
 function centred(result: DielineResult, orientation: Quaternion, floor: number): [number, number, number] {
     const box = foldedBounds(result.panels, 1, orientation);
     const c = box.getCenter(new Vector3());
@@ -65,14 +82,14 @@ export function buildAssembly(style: BoxStyle | undefined, result: DielineResult
 
     // Rigid Drawer box: sleeve stays fixed, inner drawer/tray slides out along +Z as progress -> 0.
     if (style === 'rigid-drawer' || (result.parts.includes('sleeve') && (result.parts.includes('drawer') || result.parts.includes('tray')))) {
-        const sleeve = extractPart(result, 'sleeve');
+        const sleeve = cachedPart(result, 'sleeve');
         const sleeveBounds = foldedBounds(sleeve.panels, 1, none);
         const sleeveDepth = sleeveBounds.max.z - sleeveBounds.min.z;
         const sleevePos = centred(sleeve, none, board);
         pieces.push({ key: 'sleeve', result: sleeve, fold: 1, orientation: none, position: sleevePos });
 
         const drawerKey = result.parts.includes('drawer') ? 'drawer' : 'tray';
-        const drawer = extractPart(result, drawerKey);
+        const drawer = cachedPart(result, drawerKey);
         const drawerBasePos = centred(drawer, none, board + 0.5);
         const slideZ = (1 - p) * sleeveDepth * 0.78;
         pieces.push({
@@ -84,7 +101,7 @@ export function buildAssembly(style: BoxStyle | undefined, result: DielineResult
         });
 
         if (result.parts.includes('liner')) {
-            const liner = extractPart(result, 'liner');
+            const liner = cachedPart(result, 'liner');
             const linerPos = centred(liner, none, board + 0.8);
             pieces.push({
                 key: 'liner',
@@ -97,7 +114,7 @@ export function buildAssembly(style: BoxStyle | undefined, result: DielineResult
         return pieces;
     }
 
-    const base = extractPart(result, 'base');
+    const base = cachedPart(result, 'base');
     const baseLocal = foldedBounds(base.panels, 1);
     const basePos = centred(base, none, board);
     const baseTop = basePos[1] + baseLocal.max.y;
@@ -106,18 +123,18 @@ export function buildAssembly(style: BoxStyle | undefined, result: DielineResult
     pieces.push({ key: 'base', result: base, fold: 1, orientation: none, position: basePos });
 
     if (result.parts.includes('tray') && style === 'rigid-shoulder') {
-        const tray = extractPart(result, 'tray');
+        const tray = cachedPart(result, 'tray');
         pieces.push({ key: 'tray', result: tray, fold: 1, orientation: none, position: centred(tray, none, board + 0.3) });
     }
 
     if (result.parts.includes('liner')) {
-        const liner = extractPart(result, 'liner');
+        const liner = cachedPart(result, 'liner');
         // On the base floor (the floor panel's inner face is at y = board).
         pieces.push({ key: 'liner', result: liner, fold: 1, orientation: none, position: centred(liner, none, board + 0.3) });
     }
 
     if (result.parts.includes('lid')) {
-        const lid = extractPart(result, 'lid');
+        const lid = cachedPart(result, 'lid');
         // The lid wrap folds top-down; flip it over so the top faces up and the walls hang down.
         const flip = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI);
         const box = foldedBounds(lid.panels, 1, flip);
@@ -170,8 +187,8 @@ export function buildAssembly(style: BoxStyle | undefined, result: DielineResult
  */
 function drawerAssembly(result: DielineResult, p: number, board: number): AssemblyPiece[] {
     const none = new Quaternion();
-    const sleeve = extractPart(result, 'sleeve');
-    const drawer = extractPart(result, 'drawer');
+    const sleeve = cachedPart(result, 'sleeve');
+    const drawer = cachedPart(result, 'drawer');
     // Sleeve floor board spans y 0..board; the drawer's outer bottom rests just above it.
     const sleevePos = centred(sleeve, none, board);
     const drawerFloor = 2 * board + 0.3;
@@ -183,7 +200,7 @@ function drawerAssembly(result: DielineResult, p: number, board: number): Assemb
         { key: 'drawer', result: drawer, fold: 1, orientation: none, position: [drawerPos[0] + slide, drawerPos[1], drawerPos[2]] },
     ];
     if (result.parts?.includes('liner')) {
-        const liner = extractPart(result, 'liner');
+        const liner = cachedPart(result, 'liner');
         const linerPos = centred(liner, none, drawerFloor + 0.3);
         pieces.push({ key: 'liner', result: liner, fold: 1, orientation: none, position: [linerPos[0] + slide, linerPos[1], linerPos[2]] });
     }
@@ -196,23 +213,23 @@ function drawerAssembly(result: DielineResult, p: number, board: number): Assemb
  */
 function shoulderAssembly(result: DielineResult, p: number, board: number): AssemblyPiece[] {
     const none = new Quaternion();
-    const base = extractPart(result, 'base');
+    const base = cachedPart(result, 'base');
     const basePos = centred(base, none, board);
     const baseTop = basePos[1] + foldedBounds(base.panels, 1).max.y;
     const pieces: AssemblyPiece[] = [{ key: 'base', result: base, fold: 1, orientation: none, position: basePos }];
     if (result.parts?.includes('liner')) {
-        const liner = extractPart(result, 'liner');
+        const liner = cachedPart(result, 'liner');
         pieces.push({ key: 'liner', result: liner, fold: 1, orientation: none, position: centred(liner, none, board + 0.3) });
     }
 
     // The neck band folds into a tube along world Z; stand it up.
-    const neck = extractPart(result, 'sleeve');
+    const neck = cachedPart(result, 'sleeve');
     const upright = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2);
     const neckPos = centred(neck, upright, baseTop);
     const neckTop = neckPos[1] + foldedBounds(neck.panels, 1, upright).max.y;
     pieces.push({ key: 'sleeve', result: neck, fold: 1, orientation: upright, position: neckPos });
 
-    const lid = extractPart(result, 'lid');
+    const lid = cachedPart(result, 'lid');
     const flip = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI);
     const lidBox = foldedBounds(lid.panels, 1, flip);
     const c = lidBox.getCenter(new Vector3());
@@ -227,16 +244,16 @@ function shoulderAssembly(result: DielineResult, p: number, board: number): Asse
  */
 function bookAssembly(result: DielineResult, p: number, board: number): AssemblyPiece[] {
     const none = new Quaternion();
-    const base = extractPart(result, 'base');
+    const base = cachedPart(result, 'base');
     // The tray stands on the back board (board thick), so its outer bottom is at y = board.
     const basePos = centred(base, none, 2 * board);
     const pieces: AssemblyPiece[] = [{ key: 'base', result: base, fold: 1, orientation: none, position: basePos }];
     if (result.parts?.includes('liner')) {
-        const liner = extractPart(result, 'liner');
+        const liner = cachedPart(result, 'liner');
         pieces.push({ key: 'liner', result: liner, fold: 1, orientation: none, position: centred(liner, none, 2 * board + 0.3) });
     }
 
-    const cover = extractPart(result, 'lid');
+    const cover = cachedPart(result, 'lid');
     // Closed: front cover at 90° to the spine (flat over the tray); open: swung past upright.
     const frontAngle = 90 - (1 - p) * BOOK_OPEN_DEG;
     const panels = cover.panels.map((panel) => (panel.id === 'lid-front' ? { ...panel, foldAngle: frontAngle } : panel));

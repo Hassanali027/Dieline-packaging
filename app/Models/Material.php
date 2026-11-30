@@ -18,6 +18,15 @@ class Material extends Model
         'wrap' => 'Wrap paper (rigid)',
     ];
 
+    public const GROUPS = [
+        'White Paperboard' => 'White Paperboard',
+        'Kraft Paperboard' => 'Kraft Paperboard',
+        'Art Paper' => 'Art Paper',
+        'Corrugated Board' => 'Corrugated Board',
+        'Rigid & Wrap' => 'Rigid & Wrap',
+        'Specialty' => 'Specialty',
+    ];
+
     public const CONSTRUCTIONS = [
         'folding' => 'Folding',
         'corrugated' => 'Corrugated',
@@ -61,6 +70,10 @@ class Material extends Model
             'slug' => $this->slug,
             'name' => $this->name,
             'category' => $this->category,
+            'group' => $p['group'] ?? ($this->category === 'wrap' ? 'Rigid & Wrap' : 'White Paperboard'),
+            'thicknessMm' => isset($p['thicknessMm']) && is_numeric($p['thicknessMm']) ? (float) $p['thicknessMm'] : null,
+            'customizable' => (bool) ($p['customizable'] ?? false),
+            'sortOrder' => (int) ($p['sortOrder'] ?? 0),
             'outside' => $p['outside'] ?? '#f8fafc',
             'inside' => $p['inside'] ?? ($p['outside'] ?? '#eef1f4'),
             'roughness' => (float) ($p['roughness'] ?? 0.8),

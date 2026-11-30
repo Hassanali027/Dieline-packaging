@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import foldMappingSource from './foldMapping.ts?raw';
-import { MATERIAL_OPTIONS, materialColor, materialOptions, registerMaterials, resolveFinishProps } from './materials';
+import { MATERIAL_OPTIONS, materialColor, materialGroups, materialOptions, registerMaterials, resolveFinishProps } from './materials';
 import materialsSource from './materials.ts?raw';
 
 describe('3D materials and finishes', () => {
@@ -56,5 +56,50 @@ describe('material registry (admin library)', () => {
         // Not offered any more, but an older design using it still gets its colour.
         expect(materialColor('linen', 'outside')).toBe('#ede7dc');
         expect(resolveFinishProps('velvet').bumpScale).toBeCloseTo(0.3);
+    });
+
+    it('groups materials in category order and sorts variants by sortOrder', () => {
+        registerMaterials([
+            {
+                slug: 'corrugated-e',
+                label: 'E-flute',
+                group: 'Corrugated Board',
+                thicknessMm: 1.5,
+                sortOrder: 20,
+                outside: '#c8a27a',
+                inside: '#b98f63',
+                roughness: 0.9,
+                bumpScale: 0.18,
+                constructions: ['corrugated'],
+            },
+            {
+                slug: 'white-400g',
+                label: '400g white paperboard(0.55mm)',
+                group: 'White Paperboard',
+                thicknessMm: 0.55,
+                sortOrder: 10,
+                outside: '#f8fafc',
+                inside: '#eef1f4',
+                roughness: 0.8,
+                bumpScale: 0,
+                constructions: ['folding', 'corrugated'],
+            },
+            {
+                slug: 'corrugated-n',
+                label: 'N-flute',
+                group: 'Corrugated Board',
+                thicknessMm: 0.8,
+                sortOrder: 10,
+                outside: '#c8a27a',
+                inside: '#b98f63',
+                roughness: 0.88,
+                bumpScale: 0.16,
+                constructions: ['corrugated'],
+            },
+        ]);
+
+        const groups = materialGroups('corrugated');
+        expect(groups.map((g) => g.group)).toEqual(['White Paperboard', 'Corrugated Board']);
+        expect(groups[1].items.map((i) => i.value)).toEqual(['corrugated-n', 'corrugated-e']);
     });
 });

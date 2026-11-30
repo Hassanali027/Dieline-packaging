@@ -3,8 +3,9 @@ import type { BoxParams, BoxSource, CanvasObject, Design, DesignPartKey, Panel }
 import { temporal } from 'zundo';
 import { create } from 'zustand';
 
-export type EditorTab = 'box' | 'uploads' | 'elements' | 'text' | 'inspirations' | 'qr';
+export type EditorTab = 'box' | 'basics' | 'uploads' | 'elements' | 'text' | 'inspirations' | 'qr';
 export type BoxSide = 'outside' | 'inside';
+export type CanvasTool = 'select' | 'pan';
 export type CameraPreset = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
 export type ZOrderMove = 'forward' | 'backward' | 'front' | 'back';
 
@@ -68,6 +69,13 @@ export interface EditorState {
     xRay: boolean;
     showTurnInWarning: boolean;
     lineTaggingMode: boolean;
+    canvasTool: CanvasTool;
+    showCutCrease: boolean;
+    showSafeLine: boolean;
+    showBleedLine: boolean;
+    showBasicDimensions: boolean;
+    showOverallDimensions: boolean;
+    showAnnotationInfo: boolean;
     cameraPreset: CameraPreset;
     selectedObjectIds: string[];
     selectedPanelId: string | null;
@@ -81,6 +89,13 @@ export interface EditorState {
     toggleXRay: () => void;
     toggleTurnInWarning: () => void;
     setLineTaggingMode: (on: boolean) => void;
+    setCanvasTool: (tool: CanvasTool) => void;
+    toggleCutCrease: () => void;
+    toggleSafeLine: () => void;
+    toggleBleedLine: () => void;
+    toggleBasicDimensions: () => void;
+    toggleOverallDimensions: () => void;
+    toggleAnnotationInfo: () => void;
     setUploadedLineTag: (lineId: string, tag: 'cut' | 'fold') => void;
     setCameraPreset: (preset: CameraPreset) => void;
     setSelectedObjectIds: (ids: string[]) => void;
@@ -90,7 +105,7 @@ export interface EditorState {
     setMaterial: (material: Design['material']) => void;
     setFinish: (finish: Partial<NonNullable<Design['finish']>>) => void;
     updateUploadedPanels: (panels: Panel[], foldMapped?: boolean) => void;
-    setFaceColor: (panelId: string, color: string) => void;
+    setFaceColor: (panelId: string, color: string | null) => void;
     setObjects: (side: BoxSide, objects: CanvasObject[]) => void;
     /**
      * Adds an object on top and selects it. 'back' puts it behind the artwork but above the
@@ -155,6 +170,13 @@ export const useEditorStore = create<EditorState>()(
             xRay: false,
             showTurnInWarning: true,
             lineTaggingMode: false,
+            canvasTool: 'select',
+            showCutCrease: true,
+            showSafeLine: true,
+            showBleedLine: true,
+            showBasicDimensions: true,
+            showOverallDimensions: true,
+            showAnnotationInfo: true,
             cameraPreset: 'front',
             selectedObjectIds: [],
             selectedPanelId: null,
@@ -174,6 +196,13 @@ export const useEditorStore = create<EditorState>()(
             toggleXRay: () => set((state) => ({ xRay: !state.xRay })),
             toggleTurnInWarning: () => set((state) => ({ showTurnInWarning: !state.showTurnInWarning })),
             setLineTaggingMode: (lineTaggingMode) => set({ lineTaggingMode }),
+            setCanvasTool: (canvasTool) => set({ canvasTool }),
+            toggleCutCrease: () => set((state) => ({ showCutCrease: !state.showCutCrease })),
+            toggleSafeLine: () => set((state) => ({ showSafeLine: !state.showSafeLine })),
+            toggleBleedLine: () => set((state) => ({ showBleedLine: !state.showBleedLine })),
+            toggleBasicDimensions: () => set((state) => ({ showBasicDimensions: !state.showBasicDimensions })),
+            toggleOverallDimensions: () => set((state) => ({ showOverallDimensions: !state.showOverallDimensions })),
+            toggleAnnotationInfo: () => set((state) => ({ showAnnotationInfo: !state.showAnnotationInfo })),
             setUploadedLineTag: (lineId, tag) =>
                 set((state) => {
                     if (state.design.source.kind !== 'uploaded-dieline' || !state.design.source.lines) {
@@ -235,12 +264,17 @@ export const useEditorStore = create<EditorState>()(
                     };
                 }),
             setFaceColor: (panelId, color) =>
-                set((state) => ({
-                    design: {
-                        ...state.design,
-                        faceColors: { ...state.design.faceColors, [panelId]: color },
-                    },
-                })),
+                set((state) => {
+                    const next = { ...state.design.faceColors };
+                    if (!color) delete next[panelId];
+                    else next[panelId] = color;
+                    return {
+                        design: {
+                            ...state.design,
+                            faceColors: next,
+                        },
+                    };
+                }),
             setObjects: (side, objects) =>
                 set((state) => ({
                     design: withObjects(state.design, state.activePart, side, objects),

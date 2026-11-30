@@ -70,6 +70,12 @@ class MaterialResource extends Resource
                     ->disabledOn('edit')
                     ->helperText('Saved designs refer to this, so it is fixed after creating.'),
                 Select::make('category')->options(Material::CATEGORIES)->default('board')->required(),
+                Select::make('properties.group')
+                    ->label('Material group')
+                    ->options(Material::GROUPS)
+                    ->default('White Paperboard')
+                    ->searchable()
+                    ->dehydrateStateUsing(fn (?string $state, Get $get): string => $state ?: ($get('category') === 'wrap' ? 'Rigid & Wrap' : 'White Paperboard')),
                 Toggle::make('active')->default(true)->inline(false)->helperText('Inactive materials are hidden from the editor.'),
 
                 Section::make('Look')
@@ -78,6 +84,18 @@ class MaterialResource extends Resource
                     ->schema([
                         ColorPicker::make('properties.outside')->label('Outside colour')->required()->rules($hex),
                         ColorPicker::make('properties.inside')->label('Inside colour')->required()->rules($hex),
+                        TextInput::make('properties.thicknessMm')
+                            ->label('Board thickness (mm)')
+                            ->numeric()
+                            ->minValue(0.1)
+                            ->maxValue(10)
+                            ->step(0.01)
+                            ->nullable()
+                            ->helperText('Optional. Picking this material updates box thickness automatically.'),
+                        TextInput::make('properties.sortOrder')
+                            ->label('Sort order')
+                            ->numeric()
+                            ->default(0),
                         TextInput::make('properties.roughness')
                             ->label('Roughness (3D)')
                             ->numeric()
@@ -96,6 +114,11 @@ class MaterialResource extends Resource
                             ->default(0)
                             ->required()
                             ->helperText('Paper grain, e.g. 0.35 for linen. 0 = smooth.'),
+                        Toggle::make('properties.customizable')
+                            ->label('Allow custom colour picker')
+                            ->default(false)
+                            ->inline(false)
+                            ->columnSpanFull(),
                         CheckboxList::make('properties.constructions')
                             ->label('Available for')
                             ->options(Material::CONSTRUCTIONS)
@@ -118,11 +141,14 @@ class MaterialResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->defaultSort('name')
+            ->defaultSort('id')
+            ->defaultPaginationPageOption(25)
             ->columns([
                 ColorColumn::make('properties.outside')->label('Outside'),
                 ColorColumn::make('properties.inside')->label('Inside'),
                 TextColumn::make('name')->searchable()->sortable(),
+                TextColumn::make('properties.group')->label('Group')->badge()->sortable(),
+                TextColumn::make('properties.thicknessMm')->label('Thickness')->suffix(' mm')->placeholder('Custom'),
                 TextColumn::make('slug')->color('gray')->searchable(),
                 TextColumn::make('category')
                     ->badge()
@@ -136,6 +162,7 @@ class MaterialResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('category')->options(Material::CATEGORIES),
+                SelectFilter::make('group')->label('Group')->options(Material::GROUPS)->query(fn ($query, array $data) => filled($data['value']) ? $query->where('properties->group', $data['value']) : $query),
                 TernaryFilter::make('active'),
             ])
             ->recordActions([

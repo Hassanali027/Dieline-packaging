@@ -51,7 +51,7 @@ class LibraryResourcesTest extends TestCase
 
         $this->assertSame(10, Icon::count());
         $this->assertSame(5, Pattern::count());
-        $this->assertSame(6, Material::count());
+        $this->assertSame(22, Material::count());
     }
 
     public function test_creating_an_icon_stores_sanitised_svg(): void

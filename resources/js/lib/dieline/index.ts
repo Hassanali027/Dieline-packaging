@@ -54,7 +54,7 @@ export class InvalidParamsError extends Error {
 /** Limits in mm. Admin-editable limits per product can replace these later. */
 export const LIMITS = {
     dimension: { min: 20, max: 1200 },
-    thickness: { min: 0.2, max: 10 },
+    thickness: { min: 0.1, max: 10 },
 } as const;
 
 /** Returns a list of human-readable problems; an empty list means the params are usable. */

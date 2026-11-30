@@ -1,15 +1,16 @@
 import { ElementsPanel, QrBarcodePanel, TextPanel, UploadsPanel } from '@/components/editor/AddPanels';
-import BoxSettings from '@/components/editor/BoxSettings';
-import DielineCanvas, { type CanvasController } from '@/components/editor/DielineCanvas';
+import BoxSettings, { BoxBasics } from '@/components/editor/BoxSettings';
+import DielineBar, { AnnotationLegend } from '@/components/editor/DielineBar';
+import DielineCanvas, { type CanvasController, type PanelAnchor } from '@/components/editor/DielineCanvas';
 import EditorHeader from '@/components/editor/EditorHeader';
 import EditorSidebar from '@/components/editor/EditorSidebar';
+import FaceColorOverlay from '@/components/editor/FaceColorOverlay';
 import { loadLibrary } from '@/components/editor/library';
 import QuoteDialog, { type QuotePreviews } from '@/components/editor/QuoteDialog';
 import RightPanel from '@/components/editor/RightPanel';
 import { clearDraft, DraftBanner, draftHasWork, readDraft, type Draft } from '@/components/editor/SaveControls';
 import SelectionToolbar from '@/components/editor/SelectionToolbar';
 import type { ProductItem } from '@/components/editor/types';
-import ZoomControls from '@/components/editor/ZoomControls';
 import { useDieline } from '@/hooks/use-dieline';
 import { useSheetTextures, type SheetSurface } from '@/hooks/use-sheet-textures';
 import type { SavedDesign } from '@/lib/api';
@@ -49,7 +50,14 @@ export default function EditorPage({ products, activeProduct, savedDesign, share
 
     const { params, result, errors, supported } = useDieline();
     const controller = useRef<CanvasController>(null);
-    const [zoom, setZoom] = useState(1);
+    const [panelAnchor, setPanelAnchor] = useState<PanelAnchor | null>(null);
+    const handlePanelAnchor = useRef((next: PanelAnchor | null) => {
+        setPanelAnchor((prev) =>
+            prev?.panelId === next?.panelId && Math.abs((prev?.x ?? 0) - (next?.x ?? 0)) < 0.5 && Math.abs((prev?.y ?? 0) - (next?.y ?? 0)) < 0.5
+                ? prev
+                : next,
+        );
+    }).current;
     const activePart = useEditorStore((s) => s.activePart);
     const setActivePart = useEditorStore((s) => s.setActivePart);
     const designParts = useEditorStore((s) => s.design.parts);
@@ -200,7 +208,8 @@ export default function EditorPage({ products, activeProduct, savedDesign, share
                     <div className={cn('flex h-full', readOnly && 'pointer-events-none opacity-50')} aria-disabled={readOnly}>
                         <EditorSidebar
                             panels={{
-                                box: <BoxSettings products={products} params={params} errors={errors} onPickProduct={pickProduct} />,
+                                box: <BoxSettings products={products} params={params} onPickProduct={pickProduct} />,
+                                basics: <BoxBasics params={params} errors={errors} />,
                                 uploads: <UploadsPanel sheet={sheet} />,
                                 elements: <ElementsPanel sheet={sheet} result={sheetResult} />,
                                 text: <TextPanel sheet={sheet} />,
@@ -217,10 +226,11 @@ export default function EditorPage({ products, activeProduct, savedDesign, share
                             faceColors={faceColors}
                             selectedPanelId={selectedPanelId}
                             onSelectPanel={setSelectedPanelId}
-                            onZoomChange={setZoom}
+                            onPanelAnchor={handlePanelAnchor}
                             controllerRef={controller}
                             readOnly={readOnly}
                         />
+                        <FaceColorOverlay anchor={panelAnchor} readOnly={readOnly} />
 
                         {/* Canvas overlay: which sheet is shown (side, part) on the left, draft notice on the right. */}
                         <div className="pointer-events-none absolute inset-x-4 top-4 z-20 flex flex-wrap items-start justify-between gap-2">
@@ -299,11 +309,15 @@ export default function EditorPage({ products, activeProduct, savedDesign, share
                             </div>
                         )}
 
-                        <div className="pointer-events-none absolute inset-x-4 bottom-[4.5rem] z-20 flex justify-center">
+                        <div className="pointer-events-none absolute top-[4.25rem] left-4 z-10">
+                            <AnnotationLegend />
+                        </div>
+
+                        <div className="pointer-events-none absolute inset-x-4 bottom-[4.75rem] z-20 flex justify-center">
                             {!readOnly && <SelectionToolbar controller={controller} />}
                         </div>
-                        <div className="pointer-events-none absolute right-4 bottom-5 z-20">
-                            <ZoomControls controller={controller} zoom={zoom} />
+                        <div className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex justify-center">
+                            <DielineBar controller={controller} />
                         </div>
                         <div className="pointer-events-none absolute bottom-6 left-4 z-10 hidden text-[11px] text-slate-400 xl:block">
                             Scroll to zoom · Space + drag to pan

@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { surfaceObjects, useEditorStore, type CameraPreset } from '@/store/useEditorStore';
 import type { BoxParams, DielineResult } from '@/types/design';
 import { AlertTriangle, Box, Download, Eye, FileText, Layers, Loader2, MousePointerClick, Ruler, Scissors, Sparkles } from 'lucide-react';
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LOW_PRINT_DPI, lowDpiImages } from './objects';
 import { exportPrintPdf } from './printPdf';
 
@@ -61,7 +61,6 @@ export default function RightPanel({ result, sheetResult, params, textures }: Pr
     const sheet = sheetResult ?? result;
     const activeSide = useEditorStore((s) => s.activeSide);
     const foldProgress = useEditorStore((s) => s.foldProgress);
-    const setFoldProgress = useEditorStore((s) => s.setFoldProgress);
     const xRay = useEditorStore((s) => s.xRay);
     const toggleXRay = useEditorStore((s) => s.toggleXRay);
     const cameraPreset = useEditorStore((s) => s.cameraPreset);
@@ -78,7 +77,7 @@ export default function RightPanel({ result, sheetResult, params, textures }: Pr
     const activePart = useEditorStore((s) => s.activePart);
     const setSelectedObjectIds = useEditorStore((s) => s.setSelectedObjectIds);
     const objects = useEditorStore((s) => surfaceObjects(s.design, activePart, activeSide));
-    const dpiWarnings = lowDpiImages(objects);
+    const dpiWarnings = useMemo(() => lowDpiImages(objects), [objects]);
 
     const size = params
         ? {
@@ -91,7 +90,6 @@ export default function RightPanel({ result, sheetResult, params, textures }: Pr
 
     const rigid = !!result?.parts?.length;
     const selectedPanel = result?.panels.find((p) => p.id === selectedPanelId) ?? null;
-    const percent = Math.round(foldProgress * 100);
 
     return (
         <aside className="flex h-full w-[360px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-slate-200/80 bg-slate-50/80 p-3 [scrollbar-width:thin]">
@@ -157,28 +155,7 @@ export default function RightPanel({ result, sheetResult, params, textures }: Pr
             </section>
 
             {/* Open / close */}
-            <Card
-                title={params?.style === 'rigid-drawer' ? 'Drawer' : rigid ? 'Lid' : 'Fold'}
-                icon={<Box className="size-3.5" />}
-                aside={<span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-bold text-violet-700 tabular-nums">{percent}%</span>}
-            >
-                <input
-                    id="fold-progress"
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={foldProgress}
-                    aria-label={rigid ? 'Lift or close the lid' : 'Fold the box'}
-                    onChange={(e) => setFoldProgress(Number(e.target.value))}
-                    className="h-2 w-full cursor-pointer appearance-none rounded-full accent-violet-600"
-                    style={{ background: `linear-gradient(90deg, #7c3aed ${percent}%, #e2e8f0 ${percent}%)` }}
-                />
-                <div className="mt-1.5 flex justify-between text-[10px] font-medium text-slate-400">
-                    <span>{rigid ? 'Open' : 'Flat'}</span>
-                    <span>{rigid ? 'Closed' : 'Folded'}</span>
-                </div>
-            </Card>
+            <FoldCard style={params?.style} rigid={rigid} />
 
             {/* Surface finish */}
             <Card title="Finish" icon={<Sparkles className="size-3.5" />}>
@@ -283,9 +260,9 @@ export default function RightPanel({ result, sheetResult, params, textures }: Pr
                         <Stat label="Panels" value={sheet.panels.length} />
                     </div>
                     <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5">
-                        <Legend color="#0f172a" label="Cut" />
-                        <Legend color="#e11d48" label="Crease" dashed />
-                        <Legend color="#38bdf8" label="Bleed" dashed />
+                        <Legend color="#1e3a8a" label="Cut" />
+                        <Legend color="#ef4444" label="Crease" dashed />
+                        <Legend color="#be123c" label="Bleed" />
                         <Legend color="#22c55e" label="Safe" dashed />
                         {sheet.panels.some((p) => p.id.includes('turnin-')) && <Legend color="#d97706" label="Turn-in" dashed />}
                     </div>
@@ -360,6 +337,110 @@ export default function RightPanel({ result, sheetResult, params, textures }: Pr
 
             {result && <PrintPdfButton result={result} params={params} />}
         </aside>
+    );
+}
+
+/** Slider + animated Open / Close buttons for the 3D box preview. */
+function FoldCard({ style, rigid }: { style?: BoxParams['style']; rigid: boolean }) {
+    const foldProgress = useEditorStore((s) => s.foldProgress);
+    const setFoldProgress = useEditorStore((s) => s.setFoldProgress);
+    const [animatingTo, setAnimatingTo] = useState<0 | 1 | null>(null);
+    const rafRef = useRef<number | null>(null);
+
+    const cancelAnimation = () => {
+        if (rafRef.current !== null) {
+            cancelAnimationFrame(rafRef.current);
+            rafRef.current = null;
+        }
+    };
+
+    useEffect(() => cancelAnimation, []);
+
+    const animateTo = (target: 0 | 1) => {
+        cancelAnimation();
+        const start = useEditorStore.getState().foldProgress;
+        const dist = Math.abs(target - start);
+        if (dist < 0.001) {
+            setFoldProgress(target);
+            setAnimatingTo(null);
+            return;
+        }
+        const fullDurationMs = rigid ? 1000 : 1600;
+        const durationMs = Math.max(260, fullDurationMs * dist);
+        const startedAt = performance.now();
+        setAnimatingTo(target);
+
+        const tick = (now: number) => {
+            const t = Math.min(1, (now - startedAt) / durationMs);
+            const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+            setFoldProgress(start + (target - start) * eased);
+            if (t < 1) {
+                rafRef.current = requestAnimationFrame(tick);
+            } else {
+                rafRef.current = null;
+                setFoldProgress(target);
+                setAnimatingTo(null);
+            }
+        };
+
+        rafRef.current = requestAnimationFrame(tick);
+    };
+
+    const percent = Math.round(foldProgress * 100);
+    const isOpen = percent === 0;
+    const isClosed = percent === 100;
+
+    return (
+        <Card
+            title={style === 'rigid-drawer' ? 'Drawer' : rigid ? 'Lid' : 'Fold'}
+            icon={<Box className="size-3.5" />}
+            aside={<span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-bold text-violet-700 tabular-nums">{percent}%</span>}
+        >
+            <input
+                id="fold-progress"
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={foldProgress}
+                aria-label="Open or close the box"
+                onChange={(e) => {
+                    cancelAnimation();
+                    setAnimatingTo(null);
+                    setFoldProgress(Number(e.target.value));
+                }}
+                className="h-2 w-full cursor-pointer appearance-none rounded-full accent-violet-600"
+                style={{ background: `linear-gradient(90deg, #7c3aed ${percent}%, #e2e8f0 ${percent}%)` }}
+            />
+            <div className="mt-2 flex items-center justify-between gap-2">
+                <button
+                    type="button"
+                    onClick={() => animateTo(0)}
+                    aria-pressed={isOpen}
+                    className={cn(
+                        'cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold transition',
+                        isOpen || animatingTo === 0
+                            ? 'bg-violet-50 text-violet-700 ring-1 ring-violet-200'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900',
+                    )}
+                >
+                    Open
+                </button>
+                <button
+                    type="button"
+                    onClick={() => animateTo(1)}
+                    aria-pressed={isClosed}
+                    className={cn(
+                        'cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold transition',
+                        isClosed || animatingTo === 1
+                            ? 'bg-violet-50 text-violet-700 ring-1 ring-violet-200'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900',
+                    )}
+                >
+                    Close
+                </button>
+            </div>
+        </Card>
     );
 }
 

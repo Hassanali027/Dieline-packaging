@@ -12,18 +12,57 @@ export type MaterialSpec = {
     inside: string;
     roughness: number;
     bumpScale: number;
+    group?: string | null;
+    thicknessMm?: number | null;
+    customizable?: boolean;
+    sortOrder?: number;
+    image_url?: string | null;
     /** Box constructions that may use it (all when missing). */
     constructions?: BoxParams['construction'][];
 };
 
+const GROUP_ORDER = ['White Paperboard', 'Kraft Paperboard', 'Art Paper', 'Corrugated Board', 'Rigid & Wrap', 'Specialty'];
+
 /** Base board and wrap-paper materials shared by the 2D canvas and the 3D preview. */
 export const MATERIAL_COLORS: Record<string, MaterialSpec> = {
-    white: { label: 'White', outside: '#f8fafc', inside: '#eef1f4', roughness: 0.78, bumpScale: 0 },
-    kraft: { label: 'Kraft', outside: '#c8a27a', inside: '#b98f63', roughness: 0.92, bumpScale: 0.14 },
-    transparent: { label: 'Transparent', outside: '#e6f0f7', inside: '#e6f0f7', roughness: 0.15, bumpScale: 0, constructions: ['folding'] },
-    'wrap-paper': { label: 'Wrap Paper', outside: '#f4f1ea', inside: '#e9e4d8', roughness: 0.68, bumpScale: 0.08, constructions: ['rigid'] },
-    linen: { label: 'Linen', outside: '#ede7dc', inside: '#e2dacb', roughness: 0.88, bumpScale: 0.35, constructions: ['rigid'] },
-    leatherette: { label: 'Leatherette', outside: '#2b2d34', inside: '#3a3d45', roughness: 0.56, bumpScale: 0.45, constructions: ['rigid'] },
+    white: { label: 'White', group: 'White Paperboard', thicknessMm: 0.55, outside: '#f8fafc', inside: '#eef1f4', roughness: 0.78, bumpScale: 0 },
+    kraft: { label: 'Kraft', group: 'Kraft Paperboard', thicknessMm: 0.33, outside: '#c8a27a', inside: '#b98f63', roughness: 0.92, bumpScale: 0.14 },
+    transparent: {
+        label: 'Transparent',
+        group: 'Specialty',
+        outside: '#e6f0f7',
+        inside: '#e6f0f7',
+        roughness: 0.15,
+        bumpScale: 0,
+        constructions: ['folding'],
+    },
+    'wrap-paper': {
+        label: 'Wrap Paper',
+        group: 'Rigid & Wrap',
+        outside: '#f4f1ea',
+        inside: '#e9e4d8',
+        roughness: 0.68,
+        bumpScale: 0.08,
+        constructions: ['rigid'],
+    },
+    linen: {
+        label: 'Linen',
+        group: 'Rigid & Wrap',
+        outside: '#ede7dc',
+        inside: '#e2dacb',
+        roughness: 0.88,
+        bumpScale: 0.35,
+        constructions: ['rigid'],
+    },
+    leatherette: {
+        label: 'Leatherette',
+        group: 'Rigid & Wrap',
+        outside: '#2b2d34',
+        inside: '#3a3d45',
+        roughness: 0.56,
+        bumpScale: 0.45,
+        constructions: ['rigid'],
+    },
 };
 
 /** The built-in materials (used until the admin library has loaded, or when it is empty). */
@@ -68,6 +107,37 @@ export function materialOptions(construction?: BoxParams['construction']): { val
         .map((value) => ({ value, spec: MATERIAL_COLORS[value] }))
         .filter(({ spec }) => spec && (!construction || !spec.constructions?.length || spec.constructions.includes(construction)))
         .map(({ value, spec }) => ({ value, label: spec.label }));
+}
+
+export type MaterialOption = MaterialSpec & { value: string };
+export type MaterialGroup = { group: string; items: MaterialOption[] };
+
+/** Active materials organised by category group (White Paperboard, Kraft Paperboard, etc.). */
+export function materialGroups(construction?: BoxParams['construction']): MaterialGroup[] {
+    const slugs = adminSlugs ?? Object.keys(MATERIAL_COLORS).filter((slug) => MATERIAL_OPTIONS.some((o) => o.value === slug));
+    const byGroup = new Map<string, MaterialOption[]>();
+
+    for (const value of slugs) {
+        const spec = MATERIAL_COLORS[value];
+        if (!spec) continue;
+        if (construction && spec.constructions?.length && !spec.constructions.includes(construction)) continue;
+        const group = spec.group || 'Other';
+        const list = byGroup.get(group) ?? [];
+        list.push({ value, ...spec });
+        byGroup.set(group, list);
+    }
+
+    const orderIndex = (name: string) => {
+        const idx = GROUP_ORDER.indexOf(name);
+        return idx === -1 ? GROUP_ORDER.length : idx;
+    };
+
+    return [...byGroup.entries()]
+        .sort(([a], [b]) => orderIndex(a) - orderIndex(b) || a.localeCompare(b))
+        .map(([group, items]) => ({
+            group,
+            items: [...items].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.label.localeCompare(b.label)),
+        }));
 }
 
 export function materialColor(material: Design['material'], side: 'outside' | 'inside'): string {

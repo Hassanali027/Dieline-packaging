@@ -1,10 +1,13 @@
-import { BLEED_MM, mirrorPathX, mirrorPolygonX } from '@/lib/dieline';
+import { BLEED_MM, centroid, mirrorPathX, mirrorPolygonX } from '@/lib/dieline';
 import { materialColor, useMaterialsVersion } from '@/lib/three/materials';
 import { surfaceObjects, useEditorStore, type BoxSide } from '@/store/useEditorStore';
 import type { CanvasObject, DielineResult, Pt } from '@/types/design';
-import { ActiveSelection, Canvas, Group, Path, Point, Polygon, Textbox, type FabricObject, type TPointerEventInfo } from 'fabric';
+import { ActiveSelection, Canvas, Group, Path, Point, Polygon, Textbox, util, type FabricObject, type TPointerEventInfo } from 'fabric';
 import { useCallback, useEffect, useImperativeHandle, useRef, type Ref } from 'react';
+import { buildOverallDimensionSpecs, createDimensionFabricObjects, pickBasicDimensions } from './dielineAnnotations';
 import { applyToFabric, buildGroup, createFabricObject, explodeGroup, propsKey, readText, readTransform, type BoundObject } from './objects';
+
+export type PanelAnchor = { panelId: string; x: number; y: number };
 
 export type CanvasController = {
     zoomIn: () => void;
@@ -26,6 +29,7 @@ type Props = {
     faceColors: Record<string, string>;
     selectedPanelId: string | null;
     onSelectPanel: (id: string | null) => void;
+    onPanelAnchor?: (anchor: PanelAnchor | null) => void;
     onZoomChange?: (zoom: number) => void;
     controllerRef?: Ref<CanvasController>;
     readOnly?: boolean;
@@ -36,12 +40,12 @@ const MAX_ZOOM = 40;
 /** Empty space kept around the bleed when fitting, in mm. */
 const FIT_MARGIN_MM = 12;
 /** Screen space reserved for the overlays when fitting, in CSS px. */
-const FIT_INSET_PX = { top: 64, bottom: 84, side: 24 };
+const FIT_INSET_PX = { top: 64, bottom: 88, side: 32 };
 
 const COLORS = {
-    cut: '#0f172a',
-    crease: '#e11d48',
-    bleed: '#38bdf8',
+    cut: '#1e3a8a',
+    crease: '#ef4444',
+    bleed: '#be123c',
     safe: '#22c55e',
     selected: '#6366f1',
 };
@@ -64,6 +68,7 @@ export default function DielineCanvas({
     faceColors,
     selectedPanelId,
     onSelectPanel,
+    onPanelAnchor,
     onZoomChange,
     controllerRef,
     readOnly = false,
@@ -74,9 +79,11 @@ export default function DielineCanvas({
     const resultRef = useRef<DielineResult | null>(null);
     const fittedFor = useRef<string | null>(null);
     const onSelectPanelRef = useRef(onSelectPanel);
+    const onPanelAnchorRef = useRef(onPanelAnchor);
     const onZoomChangeRef = useRef(onZoomChange);
     const readOnlyRef = useRef(readOnly);
     onSelectPanelRef.current = onSelectPanel;
+    onPanelAnchorRef.current = onPanelAnchor;
     onZoomChangeRef.current = onZoomChange;
     readOnlyRef.current = readOnly;
 
@@ -85,6 +92,12 @@ export default function DielineCanvas({
     const materialsVersion = useMaterialsVersion();
     const showTurnInWarning = useEditorStore((s) => s.showTurnInWarning);
     const lineTaggingMode = useEditorStore((s) => s.lineTaggingMode);
+    const canvasTool = useEditorStore((s) => s.canvasTool);
+    const showCutCrease = useEditorStore((s) => s.showCutCrease);
+    const showSafeLine = useEditorStore((s) => s.showSafeLine);
+    const showBleedLine = useEditorStore((s) => s.showBleedLine);
+    const showBasicDimensions = useEditorStore((s) => s.showBasicDimensions);
+    const showOverallDimensions = useEditorStore((s) => s.showOverallDimensions);
     const source = useEditorStore((s) => s.design.source);
     const objects = useEditorStore((s) => surfaceObjects(s.design, s.activePart, side));
     const selectedObjectIds = useEditorStore((s) => s.selectedObjectIds);
@@ -92,6 +105,9 @@ export default function DielineCanvas({
     const latestObjects = useRef<CanvasObject[]>(objects);
     const latestSelection = useRef<string[]>(selectedObjectIds);
     const sideRef = useRef(side);
+    const selectedPanelIdRef = useRef(selectedPanelId);
+    const canvasToolRef = useRef(canvasTool);
+    const showOverallDimensionsRef = useRef(showOverallDimensions);
     /** Which printed surface (part + side) the Fabric objects currently show. */
     const shownSurface = useRef(`${activePart}:${side}`);
     const buildToken = useRef(0);
@@ -103,6 +119,9 @@ export default function DielineCanvas({
     latestObjects.current = objects;
     latestSelection.current = selectedObjectIds;
     sideRef.current = side;
+    selectedPanelIdRef.current = selectedPanelId;
+    canvasToolRef.current = canvasTool;
+    showOverallDimensionsRef.current = showOverallDimensions;
 
     /** Panels at the bottom, user objects in store order, dieline lines on top as an overlay. */
     const restack = useCallback(() => {
@@ -133,18 +152,47 @@ export default function DielineCanvas({
         canvas.requestRenderAll();
     }, []);
 
+    const emitPanelAnchor = useCallback(() => {
+        const cb = onPanelAnchorRef.current;
+        if (!cb) return;
+        const canvas = canvasRef.current;
+        const dieline = resultRef.current;
+        const panelId = selectedPanelIdRef.current;
+        if (!canvas || !dieline || !panelId) {
+            cb(null);
+            return;
+        }
+        const panel = dieline.panels.find((p) => p.id === panelId);
+        if (!panel || panel.polygon.length < 3) {
+            cb(null);
+            return;
+        }
+        const poly = sideRef.current === 'inside' ? mirrorPolygonX(panel.polygon, dieline.overallSize.width) : panel.polygon;
+        const c = centroid(poly);
+        const screen = util.transformPoint(new Point(c.x, c.y), canvas.viewportTransform);
+        const cw = canvas.getWidth();
+        const ch = canvas.getHeight();
+        if (screen.x < 0 || screen.x > cw || screen.y < 0 || screen.y > ch) {
+            cb(null);
+            return;
+        }
+        cb({ panelId, x: screen.x, y: screen.y });
+    }, []);
+
     const emitZoom = useCallback(() => {
         const canvas = canvasRef.current;
         if (canvas) onZoomChangeRef.current?.(canvas.getZoom());
-    }, []);
+        emitPanelAnchor();
+    }, [emitPanelAnchor]);
 
     const fit = useCallback(() => {
         const canvas = canvasRef.current;
         const dieline = resultRef.current;
         if (!canvas || !dieline) return;
+        const extra = showOverallDimensionsRef.current ? Math.max(24, Math.max(dieline.overallSize.width, dieline.overallSize.height) * 0.068) : 0;
         const pad = BLEED_MM + FIT_MARGIN_MM;
-        const w = dieline.overallSize.width + pad * 2;
-        const h = dieline.overallSize.height + pad * 2;
+        const w = dieline.overallSize.width + pad * 2 + extra;
+        const h = dieline.overallSize.height + pad * 2 + extra;
         const cw = canvas.getWidth();
         const ch = canvas.getHeight();
         if (!cw || !ch) return;
@@ -158,8 +206,8 @@ export default function DielineCanvas({
             0,
             0,
             zoom,
-            (cw - dieline.overallSize.width * zoom) / 2,
-            top + (ch - top - bottom - dieline.overallSize.height * zoom) / 2,
+            (cw - (dieline.overallSize.width + extra) * zoom) / 2,
+            top + (ch - top - bottom - (dieline.overallSize.height + extra) * zoom) / 2,
         ]);
         canvas.requestRenderAll();
         emitZoom();
@@ -257,7 +305,7 @@ export default function DielineCanvas({
 
         const onDown = (opt: TPointerEventInfo) => {
             const e = opt.e as MouseEvent;
-            if (spaceDown || e.altKey || e.button === 1) {
+            if (canvasToolRef.current === 'pan' || spaceDown || e.altKey || e.button === 1) {
                 panning = true;
                 last = { x: e.clientX, y: e.clientY };
                 canvas.selection = false;
@@ -278,14 +326,16 @@ export default function DielineCanvas({
             const e = opt.e as MouseEvent;
             canvas.relativePan(new Point(e.clientX - last.x, e.clientY - last.y));
             last = { x: e.clientX, y: e.clientY };
+            emitPanelAnchor();
         };
 
         const onUp = () => {
             if (!panning) return;
             panning = false;
             last = null;
-            canvas.selection = true;
-            canvas.setCursor(spaceDown ? 'grab' : 'default');
+            const inPan = canvasToolRef.current === 'pan' || spaceDown;
+            canvas.selection = !inPan;
+            canvas.setCursor(inPan ? 'grab' : 'default');
         };
 
         const editingText = () => canvas.getActiveObjects().some((o) => o instanceof Textbox && o.isEditing);
@@ -298,11 +348,16 @@ export default function DielineCanvas({
                 e.preventDefault();
                 return;
             }
-            if (readOnlyRef.current) return;
             const store = useEditorStore.getState();
-            const ids = store.selectedObjectIds;
             const mod = e.ctrlKey || e.metaKey;
             const key = e.key.toLowerCase();
+            if (!mod && !e.altKey && (key === 'v' || key === 'h')) {
+                store.setCanvasTool(key === 'h' ? 'pan' : 'select');
+                e.preventDefault();
+                return;
+            }
+            if (readOnlyRef.current) return;
+            const ids = store.selectedObjectIds;
             if (mod && key === 'v') {
                 store.pasteObjects(sideRef.current);
                 e.preventDefault();
@@ -376,8 +431,9 @@ export default function DielineCanvas({
         const onKeyUp = (e: KeyboardEvent) => {
             if (e.code === 'Space') {
                 spaceDown = false;
-                canvas.defaultCursor = 'default';
-                canvas.setCursor('default');
+                const inPan = canvasToolRef.current === 'pan';
+                canvas.defaultCursor = inPan ? 'grab' : 'default';
+                canvas.setCursor(inPan ? 'grab' : 'default');
             }
         };
 
@@ -393,7 +449,10 @@ export default function DielineCanvas({
             if (width < 1 || height < 1) return;
             canvas.setDimensions({ width, height });
             if (fittedFor.current) fit();
-            else canvas.requestRenderAll();
+            else {
+                canvas.requestRenderAll();
+                emitPanelAnchor();
+            }
         };
         const observer = new ResizeObserver(resize);
         observer.observe(container);
@@ -408,7 +467,7 @@ export default function DielineCanvas({
             activeBuilds.clear();
             void canvas.dispose();
         };
-    }, [emitZoom, fit]);
+    }, [emitZoom, emitPanelAnchor, fit]);
 
     // (Re)draw the locked dieline layer whenever the dieline, side or colours change.
     useEffect(() => {
@@ -472,9 +531,11 @@ export default function DielineCanvas({
 
         const hasInteractiveUploadedLines = source.kind === 'uploaded-dieline' && !!source.lines?.length;
         const lines = [
-            new Path(path(result.bleedPath), { ...lineStyle, stroke: COLORS.bleed, strokeWidth: 1, strokeDashArray: [6, 4] }),
-            new Path(path(result.safePath), { ...lineStyle, stroke: COLORS.safe, strokeWidth: 0.75, strokeDashArray: [2, 3] }),
-            ...(!hasInteractiveUploadedLines
+            ...(showBleedLine ? [new Path(path(result.bleedPath), { ...lineStyle, stroke: COLORS.bleed, strokeWidth: 1.5 })] : []),
+            ...(showSafeLine
+                ? [new Path(path(result.safePath), { ...lineStyle, stroke: COLORS.safe, strokeWidth: 0.75, strokeDashArray: [2, 3] })]
+                : []),
+            ...(showCutCrease && !hasInteractiveUploadedLines
                 ? [
                       new Path(path(result.cutPath), { ...lineStyle, stroke: COLORS.cut, strokeWidth: 1.25 }),
                       ...result.creasePaths.map(
@@ -484,30 +545,39 @@ export default function DielineCanvas({
                 : []),
         ];
 
-        const uploadedLines = hasInteractiveUploadedLines
-            ? source.lines!.map((l) =>
-                  Object.assign(
-                      new Path(path(l.path), {
-                          ...locked,
-                          fill: '',
-                          evented: lineTaggingMode,
-                          // Hit the stroke itself, not the bounding box: otherwise a click anywhere inside
-                          // the outer cut outline (and on the fold lines within it) toggled the outline.
-                          perPixelTargetFind: true,
-                          hoverCursor: lineTaggingMode ? 'pointer' : 'default',
-                          stroke: l.tag === 'cut' ? COLORS.cut : COLORS.crease,
-                          strokeWidth: lineTaggingMode ? 2.2 : 1.25,
-                          strokeDashArray: l.tag === 'fold' ? [5, 4] : null,
-                      }),
-                      { taggedLineId: l.id, taggedLineTag: l.tag },
-                  ),
-              )
-            : [];
+        const unit = source.kind === 'parametric' ? source.params.unit : 'mm';
+        const dimensionSpecs = [
+            ...(showBasicDimensions ? pickBasicDimensions(result, side) : []),
+            ...(showOverallDimensions ? buildOverallDimensionSpecs(result) : []),
+        ];
+        const dimensionObjects = dimensionSpecs.length ? createDimensionFabricObjects(dimensionSpecs, unit, result.overallSize) : [];
+
+        const uploadedLines =
+            showCutCrease && hasInteractiveUploadedLines
+                ? source.lines!.map((l) =>
+                      Object.assign(
+                          new Path(path(l.path), {
+                              ...locked,
+                              fill: '',
+                              evented: lineTaggingMode,
+                              // Hit the stroke itself, not the bounding box: otherwise a click anywhere inside
+                              // the outer cut outline (and on the fold lines within it) toggled the outline.
+                              perPixelTargetFind: true,
+                              hoverCursor: lineTaggingMode ? 'pointer' : 'default',
+                              stroke: l.tag === 'cut' ? COLORS.cut : COLORS.crease,
+                              strokeWidth: lineTaggingMode ? 2.2 : 1.25,
+                              strokeDashArray: l.tag === 'fold' ? [5, 4] : null,
+                          }),
+                          { taggedLineId: l.id, taggedLineTag: l.tag },
+                      ),
+                  )
+                : [];
 
         // Panels stay separate objects so they can be clicked; the line work is one non-interactive group.
-        const linesGroup = new Group([...turnInShades, ...lines], { ...locked, evented: false, subTargetCheck: false });
+        const groupItems = [...turnInShades, ...lines, ...dimensionObjects];
+        const linesGroup = groupItems.length ? new Group(groupItems, { ...locked, evented: false, subTargetCheck: false }) : null;
 
-        const layer = [...panelObjects, linesGroup, ...uploadedLines];
+        const layer = [...panelObjects, ...(linesGroup ? [linesGroup] : []), ...uploadedLines];
         layer.forEach((obj) => Object.assign(obj, { layer: DIELINE_LAYER }));
         canvas.add(...layer);
         restack();
@@ -519,7 +589,41 @@ export default function DielineCanvas({
             fittedFor.current = key;
             fit();
         }
-    }, [result, side, material, materialsVersion, faceColors, selectedPanelId, showTurnInWarning, lineTaggingMode, source, fit, restack]);
+    }, [
+        result,
+        side,
+        material,
+        materialsVersion,
+        faceColors,
+        selectedPanelId,
+        showTurnInWarning,
+        lineTaggingMode,
+        showCutCrease,
+        showSafeLine,
+        showBleedLine,
+        showBasicDimensions,
+        showOverallDimensions,
+        source,
+        fit,
+        restack,
+    ]);
+
+    // Sync canvas interaction mode when switching between Select and Pan tools.
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const inPan = canvasTool === 'pan';
+        canvas.selection = !inPan;
+        canvas.skipTargetFind = inPan;
+        canvas.defaultCursor = inPan ? 'grab' : 'default';
+        canvas.setCursor(inPan ? 'grab' : 'default');
+        canvas.requestRenderAll();
+    }, [canvasTool]);
+
+    // Keep floating Face color button anchored whenever the selected panel, sheet or side changes.
+    useEffect(() => {
+        emitPanelAnchor();
+    }, [selectedPanelId, result, side, emitPanelAnchor]);
 
     // Store -> Fabric: add, update, remove and reorder user objects for the visible side.
     useEffect(() => {

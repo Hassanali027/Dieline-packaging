@@ -1,4 +1,4 @@
-import { buildFoldTree, nodeQuaternion, type FoldNode } from '@/lib/three/foldTree';
+import { buildFoldTree, nodeQuaternion, panelFoldProgress, type FoldNode } from '@/lib/three/foldTree';
 import { layerFade, panelLayers } from '@/lib/three/layers';
 import type { ResolvedFinishProps } from '@/lib/three/materials';
 import type { DielineResult } from '@/types/design';
@@ -41,10 +41,11 @@ const EDGE_COLOR = '#d6cfc4';
  * of the whole printed sheet lands on every panel in the right place.
  */
 function usePanelGeometry(node: FoldNode, thickness: number, sheet: { width: number; height: number }) {
+    const polygon = node.panel.polygon;
+    const { x: ox, y: oy } = node.origin;
     const geometry = useMemo(() => {
-        const { x: ox, y: oy } = node.origin;
         const shape = new Shape();
-        node.panel.polygon.forEach((p, i) => {
+        polygon.forEach((p, i) => {
             const x = -(p.x - ox);
             const y = p.y - oy;
             if (i === 0) shape.moveTo(x, y);
@@ -75,7 +76,7 @@ function usePanelGeometry(node: FoldNode, thickness: number, sheet: { width: num
             g.addGroup(caps.start + half, half, 2); // outside
         }
         return g;
-    }, [node, thickness, sheet.width, sheet.height]);
+    }, [polygon, ox, oy, thickness, sheet.width, sheet.height]);
 
     useEffect(() => () => geometry.dispose(), [geometry]);
     return geometry;
@@ -108,7 +109,8 @@ function PanelNode({ node, sheet, ...props }: NodeProps) {
     const outsideBaseColor = finish?.foilTint ?? faceColor ?? props.outsideColor;
     // Flaps that close flat against a wall sit one board further in per layer (+Y = inwards),
     // instead of sharing the wall's plane and flickering through it.
-    const lift = (props.layers.get(node.panel.id) ?? 0) * props.thickness * layerFade(props.progress);
+    const panelProgress = panelFoldProgress(node, props.progress);
+    const lift = (props.layers.get(node.panel.id) ?? 0) * props.thickness * layerFade(panelProgress);
 
     return (
         <group position={node.offset} quaternion={quaternion}>
@@ -125,7 +127,7 @@ function PanelNode({ node, sheet, ...props }: NodeProps) {
                 }}
             >
                 <meshStandardMaterial
-                    key={`m0-${translucent}`}
+                    key={`m0-${translucent}-${props.insideTexture?.uuid ?? 'flat'}`}
                     attach="material-0"
                     color={props.insideTexture ? '#ffffff' : props.insideColor}
                     map={props.insideTexture ?? null}
@@ -143,9 +145,9 @@ function PanelNode({ node, sheet, ...props }: NodeProps) {
                     {...transparency}
                 />
                 <meshPhysicalMaterial
-                    // A bump map appearing, going or changing needs a new shader too (paper grain,
-                    // emboss / deboss relief): remount rather than leave three on the old program.
-                    key={`m2-${translucent}-${props.bumpMap?.uuid ?? 'flat'}`}
+                    // A map or bump map appearing/changing needs a shader recompile: remount rather
+                    // than leave three on a no-texture program (which otherwise renders solid white).
+                    key={`m2-${translucent}-${props.bumpMap?.uuid ?? 'flat'}-${props.outsideTexture?.uuid ?? 'flat'}`}
                     attach="material-2"
                     color={props.outsideTexture ? (finish?.foilTint ?? '#ffffff') : outsideBaseColor}
                     map={props.outsideTexture ?? null}

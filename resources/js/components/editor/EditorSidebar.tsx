@@ -1,10 +1,11 @@
 import { cn } from '@/lib/utils';
 import { useEditorStore, type EditorTab } from '@/store/useEditorStore';
-import { Lightbulb, Package, QrCode, Shapes, Type, Upload, type LucideIcon } from 'lucide-react';
+import { Lightbulb, Package, QrCode, Shapes, SlidersHorizontal, Type, Upload, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 const TABS: { id: EditorTab; label: string; title: string; hint: string; icon: LucideIcon; comingIn?: string }[] = [
-    { id: 'box', label: 'Box', title: 'Box setup', hint: 'Style, size and board', icon: Package },
+    { id: 'box', label: 'Box', title: 'Box setup', hint: 'Style and custom dieline', icon: Package },
+    { id: 'basics', label: 'Basics', title: 'Basics', hint: 'Size, thickness and board material', icon: SlidersHorizontal },
     { id: 'uploads', label: 'Uploads', title: 'Uploads', hint: 'Your logos and artwork', icon: Upload },
     { id: 'elements', label: 'Elements', title: 'Elements', hint: 'Shapes to build with', icon: Shapes },
     { id: 'text', label: 'Text', title: 'Text', hint: 'Headings, combos, quick text', icon: Type },
@@ -34,7 +35,10 @@ export default function EditorSidebar({ panels }: { panels: Partial<Record<Edito
 
     return (
         <aside className="flex h-full shrink-0">
-            <nav className="flex w-[76px] flex-col items-center gap-1.5 bg-slate-950 py-4" aria-label="Editor tools">
+            <nav
+                className="flex w-[76px] flex-col items-center gap-1.5 overflow-y-auto bg-slate-950 py-4 [scrollbar-width:none]"
+                aria-label="Editor tools"
+            >
                 {TABS.map(({ id, label, icon: Icon }) => {
                     const active = activeTab === id;
                     return (

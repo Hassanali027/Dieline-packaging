@@ -121,6 +121,10 @@ export type LibraryMaterial = {
     slug: string;
     name: string;
     category: 'board' | 'wrap' | null;
+    group?: string | null;
+    thicknessMm?: number | null;
+    customizable?: boolean;
+    sortOrder?: number;
     outside: string;
     inside: string;
     roughness: number;

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180mm" height="90mm" viewBox="0 0 180 90">
+  <g id="Cut">
+    <path d="M0 0H180V90H0Z" fill="none" stroke="#ec008c" />
+  </g>
+  <g id="Crease">
+    <path d="M45 0V90 M90 0V90 M135 0V90" fill="none" stroke="#00a0e9" stroke-dasharray="3 2" />
+  </g>
+</svg>

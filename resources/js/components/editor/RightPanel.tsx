@@ -2,6 +2,7 @@ import FoldMappingPanel from '@/components/preview3d/FoldMappingPanel';
 import type { SheetTextures } from '@/hooks/use-sheet-textures';
 import { toMm } from '@/lib/dieline';
 import { downloadText } from '@/lib/export/download';
+import { dielineToDxf } from '@/lib/export/dxf';
 import { dielineFileName, dielineToSvg } from '@/lib/export/svg';
 import { materialColor } from '@/lib/three/materials';
 import { cn } from '@/lib/utils';
@@ -342,20 +343,32 @@ export default function RightPanel({ result, sheetResult, params, textures }: Pr
             )}
 
             {sheet && (
-                <button
-                    type="button"
-                    onClick={() => downloadText(dielineFileName(params), dielineToSvg(sheet, { params: params ?? undefined }))}
-                    className="group flex shrink-0 items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 text-left transition hover:border-violet-300 hover:shadow-md hover:shadow-violet-100"
-                >
-                    <span className="flex size-10 items-center justify-center rounded-xl bg-slate-900 text-white transition group-hover:bg-violet-600">
-                        <Scissors className="size-4" />
-                    </span>
-                    <span className="flex-1">
-                        <span className="block text-sm font-semibold text-slate-900">Download dieline</span>
-                        <span className="block text-[11px] text-slate-500">Layered SVG · cut, crease, bleed, safe</span>
-                    </span>
-                    <Download className="size-4 text-slate-400 transition group-hover:text-violet-600" />
-                </button>
+                <div className="flex flex-col gap-2">
+                    <button
+                        type="button"
+                        onClick={() => downloadText(dielineFileName(params), dielineToSvg(sheet, { params: params ?? undefined }))}
+                        className="group flex shrink-0 items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 text-left transition hover:border-violet-300 hover:shadow-md hover:shadow-violet-100"
+                    >
+                        <span className="flex size-10 items-center justify-center rounded-xl bg-slate-900 text-white transition group-hover:bg-violet-600"><Scissors className="size-4" /></span>
+                        <span className="flex-1">
+                            <span className="block text-sm font-semibold text-slate-900">Download dieline</span>
+                            <span className="block text-[11px] text-slate-500">Layered SVG · cut, crease, bleed, safe</span>
+                        </span>
+                        <Download className="size-4 text-slate-400 transition group-hover:text-violet-600" />
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => downloadText(dielineFileName(params, 'dxf'), dielineToDxf(sheet))}
+                        className="group flex shrink-0 items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 text-left transition hover:border-violet-300 hover:shadow-md hover:shadow-violet-100"
+                    >
+                        <span className="flex size-10 items-center justify-center rounded-xl bg-slate-900 text-white transition group-hover:bg-violet-600"><FileText className="size-4" /></span>
+                        <span className="flex-1">
+                            <span className="block text-sm font-semibold text-slate-900">Download DXF</span>
+                            <span className="block text-[11px] text-slate-500">Millimetres · CUT and FOLD layers</span>
+                        </span>
+                        <Download className="size-4 text-slate-400 transition group-hover:text-violet-600" />
+                    </button>
+                </div>
             )}
 
             {result && <PrintPdfButton result={result} params={params} />}

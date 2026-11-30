@@ -19,7 +19,9 @@ import { dims, DOWN, flap, hinge, LEFT, RIGHT, UP } from './parts';
  * - The liner covers the inside floor and the inside walls below the turn-in.
  *
  * Inputs are the inside size of the base; defaults follow the plan (turn-in 15-20 mm,
- * lid clearance 1-2 mm). Tolerances will become admin-editable per factory.
+ * lid clearance 1-2 mm). Board, turn-in, lid depth and clearance are product-level
+ * manufacturing settings in the admin product form; generic fallbacks are used only
+ * when a product has no rigid settings configured.
  */
 
 /** Wrap paper thickness used in the lid size formula, mm. */

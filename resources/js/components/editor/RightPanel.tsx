@@ -118,14 +118,18 @@ export default function RightPanel({ result, sheetResult, params, textures, open
         downloadDataUrl(`${base}-${suffix}.png`, dataUrl);
     };
 
-    const size = params
-        ? {
-              length: toMm(params.length, params.unit),
-              width: toMm(params.width, params.unit),
-              depth: toMm(params.depth, params.unit),
-              thickness: toMm(params.thickness, params.unit),
-          }
-        : null;
+    const size = useMemo(
+        () =>
+            params
+                ? {
+                      length: toMm(params.length, params.unit),
+                      width: toMm(params.width, params.unit),
+                      depth: toMm(params.depth, params.unit),
+                      thickness: toMm(params.thickness, params.unit),
+                  }
+                : null,
+        [params?.length, params?.width, params?.depth, params?.thickness, params?.unit],
+    );
 
     const rigid = !!result?.parts?.length;
     const isPhotoMockup = source.kind === 'photo-mockup';

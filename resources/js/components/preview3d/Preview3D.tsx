@@ -49,8 +49,16 @@ const PRESET_DIRECTIONS: Record<CameraPreset, [number, number, number]> = {
 function CameraRig({ preset, bounds }: { preset: CameraPreset; bounds: Box3 }) {
     const camera = useThree((s) => s.camera);
     const controls = useThree((s) => s.controls) as unknown as { target: ThreeVector3; update: () => void } | null;
+    const lastFramedRef = useRef<string | null>(null);
+
+    const boundsKey = `${bounds.min.x.toFixed(1)},${bounds.min.y.toFixed(1)},${bounds.min.z.toFixed(1)}:${bounds.max.x.toFixed(1)},${bounds.max.y.toFixed(1)},${bounds.max.z.toFixed(1)}`;
 
     useEffect(() => {
+        if (!controls) return;
+        const key = `${preset}|${boundsKey}`;
+        if (lastFramedRef.current === key) return;
+        lastFramedRef.current = key;
+
         const [dx, dy, dz] = PRESET_DIRECTIONS[preset];
         const len = Math.hypot(dx, dy, dz);
         const centre = bounds.getCenter(new ThreeVector3());
@@ -60,11 +68,9 @@ function CameraRig({ preset, bounds }: { preset: CameraPreset; bounds: Box3 }) {
         const target: [number, number, number] = [centre.x, centre.y, centre.z];
         camera.position.set(target[0] + (dx / len) * distance, target[1] + (dy / len) * distance, target[2] + (dz / len) * distance);
         camera.lookAt(...target);
-        if (controls) {
-            controls.target.set(...target);
-            controls.update();
-        }
-    }, [preset, bounds, camera, controls]);
+        controls.target.set(...target);
+        controls.update();
+    }, [preset, bounds, boundsKey, camera, controls]);
 
     return null;
 }
